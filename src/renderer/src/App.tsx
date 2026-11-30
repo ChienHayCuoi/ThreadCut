@@ -68,6 +68,8 @@ function App(): React.JSX.Element {
 
   const [selectedVoice, setSelectedVoice] = useState('vi-VN-HoaiMyNeural')
   const [selectedRate, setSelectedRate] = useState('+20%')
+  const [postVideoDurationSec, setPostVideoDurationSec] = useState<number>(4)
+  const [postVideoNativeDuration, setPostVideoNativeDuration] = useState<number | null>(null)
   const [lastOutputVideo, setLastOutputVideo] = useState<string | null>(null)
 
   // Video nền do người dùng tải lên
@@ -258,6 +260,7 @@ function App(): React.JSX.Element {
         selectedComments: activeComments,
         voice: selectedVoice,
         rate: selectedRate,
+        postVideoDurationSec: hasPostVideo ? postVideoDurationSec : undefined,
         template: {
           id: 'template-vertical',
           name: '9:16 Shorts/TikTok Template',
@@ -1001,9 +1004,14 @@ function App(): React.JSX.Element {
                 }}
               >
                 <video
+                  key={postData.localVideoPath || postData.videoUrl}
                   src={toMediaUrl(postData.localVideoPath) || postData.videoUrl}
                   controls
                   muted
+                  onLoadedMetadata={(e) => {
+                    const dur = e.currentTarget.duration
+                    setPostVideoNativeDuration(Number.isFinite(dur) && dur > 0 ? dur : null)
+                  }}
                   style={{
                     width: '100%',
                     maxHeight: '260px',
@@ -1011,6 +1019,111 @@ function App(): React.JSX.Element {
                     objectFit: 'contain'
                   }}
                 />
+              </div>
+
+              <div
+                style={{
+                  marginTop: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: '#0f172a',
+                  border: '1px solid #1e293b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '10px'
+                }}
+              >
+                <label
+                  htmlFor="post-video-duration-input"
+                  style={{
+                    fontSize: '13px',
+                    color: '#e2e8f0',
+                    fontWeight: 600,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px'
+                  }}
+                >
+                  <span>⏱ Thời gian chạy video &amp; âm thanh (giây)</span>
+                  <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 400 }}>
+                    Chạy sau khi đọc xong bài viết
+                    {postVideoNativeDuration !== null
+                      ? ` • Video gốc: ${postVideoNativeDuration.toFixed(1)}s`
+                      : ''}
+                  </span>
+                </label>
+
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
+                >
+                  {[2, 4, 6, 10].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setPostVideoDurationSec(sec)}
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: '6px',
+                        border:
+                          postVideoDurationSec === sec ? '1px solid #38bdf8' : '1px solid #334155',
+                        background: postVideoDurationSec === sec ? '#0c4a6e' : '#1e293b',
+                        color: postVideoDurationSec === sec ? '#7dd3fc' : '#cbd5e1',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                  {postVideoNativeDuration !== null && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPostVideoDurationSec(Number(postVideoNativeDuration.toFixed(1)))
+                      }
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: '6px',
+                        border: '1px solid #334155',
+                        background: '#1e293b',
+                        color: '#cbd5e1',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Hết video ({postVideoNativeDuration.toFixed(1)}s)
+                    </button>
+                  )}
+                  <input
+                    id="post-video-duration-input"
+                    type="number"
+                    min={0}
+                    max={120}
+                    step={0.5}
+                    value={postVideoDurationSec}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value)
+                      setPostVideoDurationSec(
+                        Number.isFinite(val) ? Math.min(120, Math.max(0, val)) : 0
+                      )
+                    }}
+                    style={{
+                      width: '74px',
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #334155',
+                      background: '#020617',
+                      color: '#f8fafc',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      textAlign: 'center'
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}

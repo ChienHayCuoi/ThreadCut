@@ -270,8 +270,12 @@ export function registerIpcHandlers(): void {
       const videoRenderer = new VideoRendererService(currentSettings.customFfmpegPath)
       const outputVideoPath = join(currentSettings.outputDir, `ThreadCut_${Date.now()}_9x16.mp4`)
 
-      await videoRenderer.renderFullVideo(segments, params.template, outputVideoPath, (prog) =>
-        sendProgress(prog)
+      await videoRenderer.renderFullVideo(
+        segments,
+        params.template,
+        outputVideoPath,
+        (prog) => sendProgress(prog),
+        params.postVideoDurationSec
       )
 
       sendProgress({

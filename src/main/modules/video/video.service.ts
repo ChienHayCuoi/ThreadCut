@@ -129,7 +129,8 @@ export class VideoRendererService {
     segments: TtsSegment[],
     template: VideoTemplateConfig,
     outputFilePath: string,
-    onProgress?: (progress: VideoJobProgress) => void
+    onProgress?: (progress: VideoJobProgress) => void,
+    customPostVideoDurationSec?: number
   ): Promise<string> {
     const outputDir = join(outputFilePath, '..')
     if (!existsSync(outputDir)) {
@@ -148,10 +149,14 @@ export class VideoRendererService {
       postSegment?.mediaVideoPath && existsSync(postSegment.mediaVideoPath)
     )
 
-    const postVideoPlayDuration = hasPostVideo ? 4 : 0
+    const requestedPostVideoDuration =
+      typeof customPostVideoDurationSec === 'number' && Number.isFinite(customPostVideoDurationSec)
+        ? Math.max(0, customPostVideoDurationSec)
+        : 4
+    const postVideoPlayDuration = hasPostVideo ? requestedPostVideoDuration : 0
     let postVideoAudioPath: string | null = null
 
-    if (hasPostVideo) {
+    if (hasPostVideo && postVideoPlayDuration > 0) {
       postVideoAudioPath = join(outputDir, `post_vid_audio_${Date.now()}.mp3`)
       await this.prepareVideoAudioClip(
         postSegment.mediaVideoPath!,
@@ -199,7 +204,7 @@ export class VideoRendererService {
 
       if (i === 0) {
         postTtsDuration = realDur
-        // Thẻ bài viết và khung video hiển thị suốt thời gian đọc + 3.5s video chạy
+        // Thẻ bài viết và khung video hiển thị suốt thời gian đọc + thời lượng chạy video bài viết
         const endSec = currentTimeline + realDur + postVideoPlayDuration
         segmentTimings.push({
           segment: { ...seg, durationSec: realDur },

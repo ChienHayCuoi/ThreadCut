@@ -97,6 +97,7 @@ export interface FullPipelineParams {
   selectedComments: ThreadComment[]
   voice: string
   rate?: string
+  postVideoDurationSec?: number
   template: VideoTemplateConfig
 }
 

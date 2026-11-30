@@ -388,6 +388,35 @@ function App(): React.JSX.Element {
     setDropIndicatorPosition(null)
   }
 
+  const handleSelectCommentMeme = async (id: string): Promise<void> => {
+    const videoPath = await window.api.selectVideo()
+    if (!videoPath) return
+    setPeakComments((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, memeVideoPath: videoPath } : c))
+    )
+  }
+
+  const handleClearCommentMeme = (id: string): void => {
+    setPeakComments((prev) =>
+      prev.map((c) =>
+        c.id === id ? { ...c, memeVideoPath: undefined, memeDurationSec: undefined } : c
+      )
+    )
+  }
+
+  const handleUpdateCommentMemeDuration = (id: string, rawValue: string): void => {
+    const trimmed = rawValue.trim()
+    if (!trimmed) {
+      setPeakComments((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, memeDurationSec: undefined } : c))
+      )
+      return
+    }
+    const val = parseFloat(trimmed)
+    const durationSec = Number.isFinite(val) && val > 0 ? Math.min(60, val) : undefined
+    setPeakComments((prev) => prev.map((c) => (c.id === id ? { ...c, memeDurationSec: durationSec } : c)))
+  }
+
   const handleMoveComment = (id: string, direction: 'up' | 'down'): void => {
     const filteredIndex = filteredComments.findIndex((c) => c.id === id)
     if (filteredIndex === -1) return
@@ -1728,6 +1757,153 @@ function App(): React.JSX.Element {
                           💡 {c.reason}
                         </div>
                       )}
+
+                      {/* Video meme phát sau bình luận */}
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '8px'
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
+                        {c.memeVideoPath ? (
+                          <div
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: '8px',
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              background: '#0f172a',
+                              border: '1px solid #334155'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                              <video
+                                src={toMediaUrl(c.memeVideoPath)}
+                                muted
+                                playsInline
+                                style={{
+                                  width: '40px',
+                                  height: '40px',
+                                  borderRadius: '4px',
+                                  objectFit: 'cover',
+                                  background: '#000',
+                                  flexShrink: 0
+                                }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: '11px', color: '#facc15', fontWeight: 600 }}>
+                                  🎭 Meme sau bình luận
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: '11px',
+                                    color: '#cbd5e1',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    maxWidth: '220px'
+                                  }}
+                                  title={c.memeVideoPath}
+                                >
+                                  {c.memeVideoPath.split(/[/\\]/).pop()}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <label
+                                style={{
+                                  fontSize: '11px',
+                                  color: '#94a3b8',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                Thời lượng (s):
+                                <input
+                                  type="number"
+                                  min={0.5}
+                                  max={60}
+                                  step={0.5}
+                                  placeholder="Tự động"
+                                  value={c.memeDurationSec ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateCommentMemeDuration(c.id, e.target.value)
+                                  }
+                                  style={{
+                                    width: '68px',
+                                    padding: '3px 6px',
+                                    borderRadius: '5px',
+                                    border: '1px solid #334155',
+                                    background: '#020617',
+                                    color: '#f8fafc',
+                                    fontSize: '11px'
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectCommentMeme(c.id)}
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: '5px',
+                                  border: '1px solid #334155',
+                                  background: '#1e293b',
+                                  color: '#e2e8f0',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Đổi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleClearCommentMeme(c.id)}
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: '5px',
+                                  border: '1px solid #7f1d1d',
+                                  background: '#450a0a',
+                                  color: '#fca5a5',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectCommentMeme(c.id)}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              border: '1px dashed #475569',
+                              background: 'transparent',
+                              color: '#94a3b8',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            + Gán video meme sau bình luận
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )
                 })}

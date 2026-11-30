@@ -17,6 +17,8 @@ export interface ThreadComment {
   mediaUrls?: string[]
   imageUrl?: string
   localImagePath?: string
+  memeVideoPath?: string
+  memeDurationSec?: number
 }
 
 export interface ThreadPostDetail {
@@ -54,6 +56,8 @@ export interface TtsSegment {
   cardImagePath?: string
   mediaVideoPath?: string
   mediaImagePath?: string
+  memeVideoPath?: string
+  memeDurationSec?: number
 }
 
 export type BackgroundMode = 'generator' | 'preset' | 'custom'

@@ -165,13 +165,29 @@ export class VideoRendererService {
       )
     }
 
-    // 1. Tạo file danh sách nối audio (concat list) và hợp nhất toàn bộ giọng đọc + âm thanh video bài viết
+    // 1. Tạo file danh sách nối audio (concat list) và hợp nhất toàn bộ giọng đọc + âm thanh video bài viết / meme
     const audioFilesToConcat: string[] = []
+    const memeClipsBySegmentIdx = new Map<number, { audioPath: string; durationSec: number }>()
+
     for (let i = 0; i < segments.length; i++) {
-      audioFilesToConcat.push(segments[i].audioPath)
+      const seg = segments[i]
+      audioFilesToConcat.push(seg.audioPath)
       // Chèn âm thanh gốc của video ngay sau giọng đọc của bài viết gốc
       if (i === 0 && postVideoAudioPath && existsSync(postVideoAudioPath)) {
         audioFilesToConcat.push(postVideoAudioPath)
+      }
+      // Chèn âm thanh video meme ngay sau giọng đọc bình luận nếu có
+      if (i > 0 && seg.memeVideoPath && existsSync(seg.memeVideoPath)) {
+        const customDur =
+          typeof seg.memeDurationSec === 'number' &&
+          Number.isFinite(seg.memeDurationSec) &&
+          seg.memeDurationSec > 0
+            ? seg.memeDurationSec
+            : await this.getAudioDuration(seg.memeVideoPath)
+        const memeAudioPath = join(outputDir, `meme_audio_${i}_${Date.now()}.mp3`)
+        await this.prepareVideoAudioClip(seg.memeVideoPath, customDur, memeAudioPath)
+        memeClipsBySegmentIdx.set(i, { audioPath: memeAudioPath, durationSec: customDur })
+        audioFilesToConcat.push(memeAudioPath)
       }
     }
 
@@ -195,6 +211,7 @@ export class VideoRendererService {
       startSec: number
       endSec: number
       ttsEndSec?: number
+      meme?: { videoPath: string; startSec: number; endSec: number }
     }> = []
 
     for (let i = 0; i < segments.length; i++) {
@@ -214,12 +231,23 @@ export class VideoRendererService {
         })
         currentTimeline = endSec
       } else {
-        const endSec = currentTimeline + realDur
+        const ttsEndSec = currentTimeline + realDur
+        const memeClip = memeClipsBySegmentIdx.get(i)
+        const meme =
+          memeClip && seg.memeVideoPath
+            ? {
+                videoPath: seg.memeVideoPath,
+                startSec: ttsEndSec,
+                endSec: ttsEndSec + memeClip.durationSec
+              }
+            : undefined
+        const endSec = meme ? meme.endSec : ttsEndSec
         segmentTimings.push({
           segment: { ...seg, durationSec: realDur },
           startSec,
           endSec,
-          ttsEndSec: endSec
+          ttsEndSec,
+          meme
         })
         currentTimeline = endSec
       }
@@ -295,14 +323,25 @@ export class VideoRendererService {
     })
 
     // Input video của bài viết gốc (nếu bài viết có video đính kèm)
+    let nextInputIdx = cardIndexStart + segmentTimings.length
     let postVideoInputIdx = -1
     if (hasPostVideo) {
-      postVideoInputIdx = cardIndexStart + segmentTimings.length
+      postVideoInputIdx = nextInputIdx++
       ffmpegArgs.push('-stream_loop', '-1', '-i', postSegment!.mediaVideoPath!)
       console.log(
         `[VideoRenderer] Đã thêm input video của bài viết gốc vào FFmpeg: ${postSegment!.mediaVideoPath}`
       )
     }
+
+    // Input video meme sau từng bình luận (nếu có)
+    const memeInputIdxBySegIdx = new Map<number, number>()
+    segmentTimings.forEach((st, idx) => {
+      if (st.meme) {
+        const inputIdx = nextInputIdx++
+        memeInputIdxBySegIdx.set(idx, inputIdx)
+        ffmpegArgs.push('-stream_loop', '-1', '-i', st.meme.videoPath)
+      }
+    })
 
     // Xây dựng chuỗi filter
     let currentVideoLabel = 'v0'
@@ -317,7 +356,7 @@ export class VideoRendererService {
       filterParts.push(`[0:v]setsar=1[${currentVideoLabel}]`)
     }
 
-    // Ghép các thẻ Card và Video bài viết lên video
+    // Ghép các thẻ Card, Video bài viết và Video meme lên video
     segmentTimings.forEach((st, idx) => {
       const inputIdx = cardIndexStart + idx
       const nextLabel = `v_card_${idx}`
@@ -334,7 +373,7 @@ export class VideoRendererService {
 
         // Video của bài viết đặt ở ngay dưới Card (y = 440) với kích thước khung hình (scale 1000x820)
         // tpad giữ dừng ở frame đầu tiên trong lúc giọng TTS đọc nội dung bài viết (postTtsDuration)
-        // Ngay khi đọc xong, video bắt đầu chạy chuyển động từ frame 0 cùng âm thanh gốc trong 3.5s
+        // Ngay khi đọc xong, video bắt đầu chạy chuyển động từ frame 0 cùng âm thanh gốc
         const postVidLabel = 'v_post_vid'
         const vidEnable = `between(t,0,${st.endSec.toFixed(2)})`
         filterParts.push(
@@ -349,11 +388,27 @@ export class VideoRendererService {
         const hasCardMedia = Boolean(
           st.segment.mediaImagePath && existsSync(st.segment.mediaImagePath)
         )
-        const cardY = hasCardMedia ? 160 : 360
+        const cardY = st.meme ? 120 : hasCardMedia ? 160 : 360
         filterParts.push(
           `[${currentVideoLabel}][${inputIdx}:v]overlay=(W-w)/2:${cardY}:enable='${enableClause}'[${nextLabel}]`
         )
         currentVideoLabel = nextLabel
+
+        // Video meme phát ngay dưới thẻ bình luận sau khi đọc xong bình luận
+        const memeInputIdx = memeInputIdxBySegIdx.get(idx)
+        if (st.meme && memeInputIdx !== undefined) {
+          const memeScaledLabel = `v_meme_scaled_${idx}`
+          const memeOutLabel = `v_meme_${idx}`
+          const memeEndSec = isLast ? totalDuration : st.meme.endSec
+          const memeEnable = `between(t,${st.meme.startSec.toFixed(2)},${memeEndSec.toFixed(2)})`
+          filterParts.push(
+            `[${memeInputIdx}:v]setpts=PTS-STARTPTS+${st.meme.startSec.toFixed(3)}/TB,scale=1000:780:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[${memeScaledLabel}]`
+          )
+          filterParts.push(
+            `[${currentVideoLabel}][${memeScaledLabel}]overlay=(W-w)/2:480:enable='${memeEnable}'[${memeOutLabel}]`
+          )
+          currentVideoLabel = memeOutLabel
+        }
       }
     })
 

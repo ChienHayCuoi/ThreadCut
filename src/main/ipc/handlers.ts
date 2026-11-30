@@ -257,6 +257,13 @@ export function registerIpcHandlers(): void {
           ) {
             segments[i + 1].mediaImagePath = selectedComments[i].localImagePath
           }
+          if (
+            selectedComments[i].memeVideoPath &&
+            existsSync(selectedComments[i].memeVideoPath!)
+          ) {
+            segments[i + 1].memeVideoPath = selectedComments[i].memeVideoPath
+            segments[i + 1].memeDurationSec = selectedComments[i].memeDurationSec
+          }
         }
       }
 

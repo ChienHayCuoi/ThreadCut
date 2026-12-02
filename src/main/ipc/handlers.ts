@@ -174,11 +174,15 @@ export function registerIpcHandlers(): void {
       })
 
       const hasPostVideo = Boolean(post.localVideoPath && existsSync(post.localVideoPath))
+      const selectedIdx =
+        typeof post.selectedImageIndex === 'number' && post.selectedImageIndex >= 0
+          ? post.selectedImageIndex
+          : 0
       const postLocalImage = !hasPostVideo
-        ? post.localImagePath || (post.localImagePaths && post.localImagePaths[0])
+        ? post.localImagePaths?.[selectedIdx] || post.localImagePath || post.localImagePaths?.[0]
         : undefined
       const postImageUrl = !hasPostVideo
-        ? post.imageUrl || (post.imageUrls && post.imageUrls[0])
+        ? post.imageUrls?.[selectedIdx] || post.imageUrl || post.imageUrls?.[0]
         : undefined
 
       const postCardPath = join(workDir, 'card_post.png')

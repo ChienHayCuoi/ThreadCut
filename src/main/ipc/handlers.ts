@@ -174,16 +174,37 @@ export function registerIpcHandlers(): void {
       })
 
       const hasPostVideo = Boolean(post.localVideoPath && existsSync(post.localVideoPath))
-      const selectedIdx =
+      const fallbackIdx =
         typeof post.selectedImageIndex === 'number' && post.selectedImageIndex >= 0
           ? post.selectedImageIndex
           : 0
-      const postLocalImage = !hasPostVideo
-        ? post.localImagePaths?.[selectedIdx] || post.localImagePath || post.localImagePaths?.[0]
-        : undefined
-      const postImageUrl = !hasPostVideo
-        ? post.imageUrls?.[selectedIdx] || post.imageUrl || post.imageUrls?.[0]
-        : undefined
+      const selectedIndices =
+        Array.isArray(post.selectedImageIndices) && post.selectedImageIndices.length > 0
+          ? Array.from(
+              new Set(
+                post.selectedImageIndices.filter((idx) => typeof idx === 'number' && idx >= 0)
+              )
+            )
+          : [fallbackIdx]
+
+      const postLocalImages = !hasPostVideo
+        ? selectedIndices
+            .map(
+              (idx) => post.localImagePaths?.[idx] || (idx === 0 ? post.localImagePath : undefined)
+            )
+            .filter((p): p is string => Boolean(p))
+        : []
+      const postImageUrls = !hasPostVideo
+        ? selectedIndices
+            .map((idx) => post.imageUrls?.[idx] || (idx === 0 ? post.imageUrl : undefined))
+            .filter((u): u is string => Boolean(u))
+        : []
+
+      const postLocalImage =
+        postLocalImages[0] ||
+        (!hasPostVideo ? post.localImagePath || post.localImagePaths?.[0] : undefined)
+      const postImageUrl =
+        postImageUrls[0] || (!hasPostVideo ? post.imageUrl || post.imageUrls?.[0] : undefined)
 
       const postCardPath = join(workDir, 'card_post.png')
       await cardRenderer.renderThreadsCard(
@@ -194,7 +215,9 @@ export function registerIpcHandlers(): void {
           likesCount: post.likesCount,
           isPost: true,
           imageUrl: postImageUrl,
+          imageUrls: postImageUrls,
           localImagePath: postLocalImage,
+          localImagePaths: postLocalImages,
           hasVideo: hasPostVideo
         },
         postCardPath
@@ -261,10 +284,7 @@ export function registerIpcHandlers(): void {
           ) {
             segments[i + 1].mediaImagePath = selectedComments[i].localImagePath
           }
-          if (
-            selectedComments[i].memeVideoPath &&
-            existsSync(selectedComments[i].memeVideoPath!)
-          ) {
+          if (selectedComments[i].memeVideoPath && existsSync(selectedComments[i].memeVideoPath!)) {
             segments[i + 1].memeVideoPath = selectedComments[i].memeVideoPath
             segments[i + 1].memeDurationSec = selectedComments[i].memeDurationSec
           }

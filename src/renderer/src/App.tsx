@@ -54,7 +54,7 @@ function App(): React.JSX.Element {
     message: ''
   })
   const [postData, setPostData] = useState<ThreadPostDetail | null>(null)
-  const [selectedPostImageIndex, setSelectedPostImageIndex] = useState<number>(0)
+  const [selectedPostImageIndices, setSelectedPostImageIndices] = useState<number[]>([0])
   const [peakComments, setPeakComments] = useState<ThreadComment[]>([])
   const [originalComments, setOriginalComments] = useState<ThreadComment[]>([])
   const [draggedCommentId, setDraggedCommentId] = useState<string | null>(null)
@@ -213,7 +213,7 @@ function App(): React.JSX.Element {
       // 1. Cào dữ liệu bài viết & bình luận
       const post = await window.api.crawlPost(url)
       setPostData(post)
-      setSelectedPostImageIndex(0)
+      setSelectedPostImageIndices([0])
 
       // 2. Bỏ qua chấm điểm AI: Hiển thị toàn bộ bình luận cào được (tối đa 20 bình luận)
       const rawComments = post.comments || []
@@ -258,7 +258,11 @@ function App(): React.JSX.Element {
 
     try {
       const outputPath = await window.api.runFullPipeline({
-        post: { ...postData, selectedImageIndex: activePostImageIndex },
+        post: {
+          ...postData,
+          selectedImageIndex: activePostImageIndices[0] ?? 0,
+          selectedImageIndices: activePostImageIndices
+        },
         selectedComments: activeComments,
         voice: selectedVoice,
         rate: selectedRate,
@@ -416,7 +420,9 @@ function App(): React.JSX.Element {
     }
     const val = parseFloat(trimmed)
     const durationSec = Number.isFinite(val) && val > 0 ? Math.min(60, val) : undefined
-    setPeakComments((prev) => prev.map((c) => (c.id === id ? { ...c, memeDurationSec: durationSec } : c)))
+    setPeakComments((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, memeDurationSec: durationSec } : c))
+    )
   }
 
   const handleMoveComment = (id: string, direction: 'up' | 'down'): void => {
@@ -500,11 +506,25 @@ function App(): React.JSX.Element {
     }
   }
   const hasPostImages = postImages.length > 0
-  const activePostImageIndex =
-    selectedPostImageIndex >= 0 && selectedPostImageIndex < postImages.length
-      ? selectedPostImageIndex
-      : 0
-  const selectedPostImage = postImages[activePostImageIndex] || ''
+  const validSelectedIndices = selectedPostImageIndices.filter(
+    (idx) => idx >= 0 && idx < postImages.length
+  )
+  const activePostImageIndices =
+    validSelectedIndices.length > 0 ? validSelectedIndices : hasPostImages ? [0] : []
+  const selectedPostImages = activePostImageIndices.map((idx) => postImages[idx])
+
+  const togglePostImageIndex = (imgIdx: number): void => {
+    if (postImages.length <= 1) return
+    setSelectedPostImageIndices((prev) => {
+      const current = prev.filter((idx) => idx >= 0 && idx < postImages.length)
+      const normalized = current.length > 0 ? current : [0]
+      if (normalized.includes(imgIdx)) {
+        if (normalized.length <= 1) return normalized
+        return normalized.filter((idx) => idx !== imgIdx)
+      }
+      return [...normalized, imgIdx]
+    })
+  }
 
   return (
     <div
@@ -956,14 +976,17 @@ function App(): React.JSX.Element {
                     }}
                   >
                     {postImages.map((imgSrc, imgIdx) => {
-                      const isSelected = imgIdx === activePostImageIndex
+                      const selectionOrder = activePostImageIndices.indexOf(imgIdx)
+                      const isSelected = selectionOrder !== -1
                       return (
                         <div
                           key={imgIdx}
-                          onClick={() => setSelectedPostImageIndex(imgIdx)}
+                          onClick={() => togglePostImageIndex(imgIdx)}
                           title={
                             postImages.length > 1
-                              ? `Chọn ảnh #${imgIdx + 1} để hiển thị lên video`
+                              ? isSelected
+                                ? `Bỏ chọn ảnh #${imgIdx + 1}`
+                                : `Chọn thêm ảnh #${imgIdx + 1} để hiển thị lên video`
                               : undefined
                           }
                           style={{
@@ -1010,7 +1033,7 @@ function App(): React.JSX.Element {
                                 fontWeight: 600
                               }}
                             >
-                              ✓ Ảnh video
+                              ✓ #{selectionOrder + 1}
                             </span>
                           )}
                         </div>
@@ -1025,14 +1048,42 @@ function App(): React.JSX.Element {
                       color: '#c084fc',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px'
+                      justifyContent: 'space-between',
+                      gap: '8px'
                     }}
                   >
                     <span>
                       {postImages.length > 1
-                        ? `🖼️ Bài viết có ${postImages.length} hình ảnh — đang chọn ảnh #${activePostImageIndex + 1} để hiển thị lên video (bấm vào ảnh để đổi)`
+                        ? `🖼️ Bài viết có ${postImages.length} hình ảnh — đã chọn ${activePostImageIndices.length} ảnh để hiển thị lên video (bấm vào ảnh để chọn/bỏ chọn)`
                         : '🖼️ Bài viết có 1 hình ảnh đính kèm (sẽ hiển thị trên thẻ bài viết trong video 9:16)'}
                     </span>
+                    {postImages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedPostImageIndices(
+                            activePostImageIndices.length === postImages.length
+                              ? [0]
+                              : postImages.map((_, idx) => idx)
+                          )
+                        }
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid rgba(192, 132, 252, 0.45)',
+                          background: 'rgba(147, 51, 234, 0.2)',
+                          color: '#e9d5ff',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          flexShrink: 0
+                        }}
+                      >
+                        {activePostImageIndices.length === postImages.length
+                          ? 'Chỉ chọn 1 ảnh'
+                          : 'Chọn tất cả'}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1837,7 +1888,14 @@ function App(): React.JSX.Element {
                               border: '1px solid #334155'
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                minWidth: 0
+                              }}
+                            >
                               <video
                                 src={toMediaUrl(c.memeVideoPath)}
                                 muted
@@ -1852,7 +1910,9 @@ function App(): React.JSX.Element {
                                 }}
                               />
                               <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: '11px', color: '#facc15', fontWeight: 600 }}>
+                                <div
+                                  style={{ fontSize: '11px', color: '#facc15', fontWeight: 600 }}
+                                >
                                   🎭 Meme sau bình luận
                                 </div>
                                 <div
@@ -2608,26 +2668,66 @@ function App(): React.JSX.Element {
                           marginTop: '8px',
                           borderRadius: '8px',
                           overflow: 'hidden',
-                          border: '1px solid #282828',
-                          background: '#050505',
+                          border: selectedPostImages.length === 1 ? '1px solid #282828' : 'none',
+                          background: selectedPostImages.length === 1 ? '#050505' : 'transparent',
                           maxHeight: '220px',
-                          display: 'flex',
+                          display: selectedPostImages.length === 1 ? 'flex' : 'grid',
+                          gridTemplateColumns:
+                            selectedPostImages.length > 1 ? 'repeat(2, 1fr)' : undefined,
+                          gap: selectedPostImages.length > 1 ? '4px' : undefined,
                           alignItems: 'center',
                           justifyContent: 'center'
                         }}
                       >
-                        <img
-                          src={selectedPostImage}
-                          alt="Post media preview"
-                          style={{
-                            maxWidth: '100%',
-                            maxHeight: '220px',
-                            width: 'auto',
-                            height: 'auto',
-                            objectFit: 'contain',
-                            display: 'block'
-                          }}
-                        />
+                        {selectedPostImages.length === 1 ? (
+                          <img
+                            src={selectedPostImages[0]}
+                            alt="Post media preview"
+                            style={{
+                              maxWidth: '100%',
+                              maxHeight: '220px',
+                              width: 'auto',
+                              height: 'auto',
+                              objectFit: 'contain',
+                              display: 'block'
+                            }}
+                          />
+                        ) : (
+                          selectedPostImages.map((imgSrc, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                gridColumn:
+                                  selectedPostImages.length === 3 && idx === 0
+                                    ? 'span 2'
+                                    : undefined,
+                                height:
+                                  selectedPostImages.length <= 2
+                                    ? '130px'
+                                    : selectedPostImages.length === 3 && idx === 0
+                                      ? '108px'
+                                      : selectedPostImages.length <= 4
+                                        ? '96px'
+                                        : '68px',
+                                borderRadius: '6px',
+                                overflow: 'hidden',
+                                background: '#050505',
+                                border: '1px solid #282828'
+                              }}
+                            >
+                              <img
+                                src={imgSrc}
+                                alt={`Post media preview ${idx + 1}`}
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                  display: 'block'
+                                }}
+                              />
+                            </div>
+                          ))
+                        )}
                       </div>
                     )}
                   </div>

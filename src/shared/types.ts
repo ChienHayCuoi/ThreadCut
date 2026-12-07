@@ -32,6 +32,7 @@ export interface ThreadPostDetail {
   localImagePath?: string
   localImagePaths?: string[]
   selectedImageIndex?: number
+  selectedImageIndices?: number[]
   videoUrl?: string
   localVideoPath?: string
   likesCount?: number

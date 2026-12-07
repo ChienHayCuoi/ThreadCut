@@ -12,6 +12,7 @@ export interface CardRenderOptions {
   imageUrl?: string
   imageUrls?: string[]
   localImagePath?: string
+  localImagePaths?: string[]
   hasVideo?: boolean
 }
 
@@ -40,17 +41,28 @@ export class CardRendererService {
     }
 
     // Tải trước ảnh remote với timeout ngắn để tránh treo did-finish-load trong BrowserWindow
-    const [resolvedAvatar, resolvedImage] = await Promise.all([
+    const shouldLoadRemoteImages = !(options.hasVideo && options.isPost)
+    const [resolvedAvatar, resolvedImage, resolvedImageUrls] = await Promise.all([
       options.avatarUrl ? this.fetchImageAsDataUri(options.avatarUrl) : Promise.resolve(''),
-      options.imageUrl && !options.localImagePath && !(options.hasVideo && options.isPost)
+      options.imageUrl && !options.localImagePath && shouldLoadRemoteImages
         ? this.fetchImageAsDataUri(options.imageUrl)
-        : Promise.resolve('')
+        : Promise.resolve(''),
+      shouldLoadRemoteImages && options.imageUrls?.length
+        ? Promise.all(
+            options.imageUrls.map((url, idx) => {
+              const localPath = options.localImagePaths?.[idx]
+              if (localPath && existsSync(localPath)) return Promise.resolve('')
+              return this.fetchImageAsDataUri(url)
+            })
+          )
+        : Promise.resolve([] as string[])
     ])
 
     const html = this.buildThreadsHtml({
       ...options,
       avatarUrl: resolvedAvatar || undefined,
-      imageUrl: resolvedImage || undefined
+      imageUrl: resolvedImage || undefined,
+      imageUrls: resolvedImageUrls.length > 0 ? resolvedImageUrls : undefined
     })
 
     const tmpHtmlPath = `${destFilePath}.tmp.html`
@@ -137,6 +149,19 @@ export class CardRendererService {
     })
   }
 
+  private readLocalImageAsDataUri(filePath?: string): string {
+    if (!filePath || !existsSync(filePath)) return ''
+    try {
+      const buf = readFileSync(filePath)
+      const ext = filePath.split('.').pop()?.toLowerCase() || 'jpeg'
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+      return `data:${mime};base64,${buf.toString('base64')}`
+    } catch (err) {
+      console.warn('[CardRenderer] Lỗi đọc local image:', err)
+      return ''
+    }
+  }
+
   private buildThreadsHtml(opt: CardRenderOptions): string {
     const likes = opt.likesCount !== undefined ? opt.likesCount : opt.isPost ? 382 : 0
     const formattedLikes =
@@ -158,27 +183,42 @@ export class CardRendererService {
       .replace(/"/g, '&quot;')
       .replace(/\n/g, '<br/>')
 
-    let mediaImgSrc = ''
-    if (opt.localImagePath && existsSync(opt.localImagePath)) {
-      try {
-        const buf = readFileSync(opt.localImagePath)
-        const ext = opt.localImagePath.split('.').pop()?.toLowerCase() || 'jpeg'
-        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
-        mediaImgSrc = `data:${mime};base64,${buf.toString('base64')}`
-      } catch (err) {
-        console.warn('[CardRenderer] Lỗi đọc local image:', err)
+    let mediaImgSrcs: string[] = []
+    if (!(opt.hasVideo && opt.isPost)) {
+      const totalMultiCount = Math.max(opt.localImagePaths?.length || 0, opt.imageUrls?.length || 0)
+      if (totalMultiCount > 0) {
+        for (let i = 0; i < totalMultiCount; i++) {
+          const src =
+            this.readLocalImageAsDataUri(opt.localImagePaths?.[i]) || opt.imageUrls?.[i] || ''
+          if (src) mediaImgSrcs.push(src)
+        }
       }
-    }
-    if (!mediaImgSrc && opt.imageUrl) {
-      mediaImgSrc = opt.imageUrl
-    }
-
-    // Nếu bài viết có video thì không chèn ảnh vào thẻ bài viết (video sẽ hiển thị ở dưới thẻ)
-    if (opt.hasVideo && opt.isPost) {
-      mediaImgSrc = ''
+      if (mediaImgSrcs.length === 0) {
+        const singleSrc = this.readLocalImageAsDataUri(opt.localImagePath) || opt.imageUrl || ''
+        if (singleSrc) mediaImgSrcs = [singleSrc]
+      }
     }
 
     const maxImgHeight = '720px'
+    const gridRowHeight =
+      mediaImgSrcs.length <= 2 ? '420px' : mediaImgSrcs.length <= 4 ? '300px' : '220px'
+    const mediaHtml =
+      mediaImgSrcs.length === 1
+        ? `
+    <div class="media-container">
+      <img class="media-img" src="${mediaImgSrcs[0]}" />
+    </div>`
+        : mediaImgSrcs.length > 1
+          ? `
+    <div class="media-grid">
+      ${mediaImgSrcs
+        .map((src, idx) => {
+          const spanClass = mediaImgSrcs.length === 3 && idx === 0 ? ' is-featured' : ''
+          return `<div class="media-grid-item${spanClass}"><img class="media-grid-img" src="${src}" /></div>`
+        })
+        .join('')}
+    </div>`
+          : ''
 
     return `
 <!DOCTYPE html>
@@ -286,6 +326,33 @@ export class CardRendererService {
       object-fit: contain;
       display: block;
     }
+    .media-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 24px;
+      max-height: ${maxImgHeight};
+      overflow: hidden;
+    }
+    .media-grid-item {
+      width: 100%;
+      height: ${gridRowHeight};
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000000;
+      border: 1px solid #282828;
+    }
+    .media-grid-item.is-featured {
+      grid-column: span 2;
+      height: 350px;
+    }
+    .media-grid-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
     .footer {
       display: flex;
       align-items: center;
@@ -330,14 +397,7 @@ export class CardRendererService {
       <svg class="threads-logo" viewBox="0 0 192 192"><path d="M141.537 88.9883C140.71 88.5919 139.87 88.2104 139.019 87.8451C137.537 60.5382 122.616 44.905 97.5619 44.745C97.4484 44.7443 97.3355 44.7443 97.222 44.7443C82.2364 44.7443 69.7731 51.1409 62.102 62.7807L75.8711 72.3995C81.1687 64.3541 89.2828 60.778 97.2206 60.778C97.3061 60.778 97.3916 60.778 97.4771 60.7787C110.873 60.8654 120.301 69.8665 122.253 84.4533C114.78 82.7712 106.666 82.2619 97.9407 82.9463C68.9664 85.2212 50.8407 101.621 52.0911 123.633C53.3031 144.966 70.9231 158.461 93.3053 157.945C108.623 157.591 120.763 150.871 127.873 139.467C133.517 148.653 142.148 153.535 153.791 153.078C170.835 152.409 181.145 139.734 181.758 119.537C182.441 96.9731 170.198 80.6053 147.241 74.0041C145.419 73.4801 143.517 73.0189 141.537 88.9883ZM94.2023 142.022C81.8797 142.308 71.8598 134.428 71.2163 123.111C70.5728 111.795 80.1448 100.862 96.6974 99.5638C103.882 99.0001 110.833 99.4312 117.26 100.757C114.654 130.655 105.776 141.754 94.2023 142.022Z"/></svg>
     </div>
     <div class="content">${safeText}</div>
-    ${
-      mediaImgSrc
-        ? `
-    <div class="media-container">
-      <img class="media-img" src="${mediaImgSrc}" />
-    </div>`
-        : ''
-    }
+    ${mediaHtml}
     <div class="footer">
       <div class="action-btn">
         <svg class="icon heart" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>

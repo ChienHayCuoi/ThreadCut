@@ -130,7 +130,8 @@ export class VideoRendererService {
     template: VideoTemplateConfig,
     outputFilePath: string,
     onProgress?: (progress: VideoJobProgress) => void,
-    customPostVideoDurationSec?: number
+    customPostVideoDurationSec?: number,
+    customPostVideoStartSec?: number
   ): Promise<string> {
     const outputDir = join(outputFilePath, '..')
     if (!existsSync(outputDir)) {
@@ -153,6 +154,10 @@ export class VideoRendererService {
       typeof customPostVideoDurationSec === 'number' && Number.isFinite(customPostVideoDurationSec)
         ? Math.max(0, customPostVideoDurationSec)
         : 4
+    const postVideoStartSec =
+      typeof customPostVideoStartSec === 'number' && Number.isFinite(customPostVideoStartSec)
+        ? Math.max(0, customPostVideoStartSec)
+        : 0
     const postVideoPlayDuration = hasPostVideo ? requestedPostVideoDuration : 0
     let postVideoAudioPath: string | null = null
 
@@ -161,7 +166,8 @@ export class VideoRendererService {
       await this.prepareVideoAudioClip(
         postSegment.mediaVideoPath!,
         postVideoPlayDuration,
-        postVideoAudioPath
+        postVideoAudioPath,
+        postVideoStartSec
       )
     }
 
@@ -327,9 +333,13 @@ export class VideoRendererService {
     let postVideoInputIdx = -1
     if (hasPostVideo) {
       postVideoInputIdx = nextInputIdx++
-      ffmpegArgs.push('-stream_loop', '-1', '-i', postSegment!.mediaVideoPath!)
+      if (postVideoStartSec > 0) {
+        ffmpegArgs.push('-ss', postVideoStartSec.toFixed(2), '-i', postSegment!.mediaVideoPath!)
+      } else {
+        ffmpegArgs.push('-stream_loop', '-1', '-i', postSegment!.mediaVideoPath!)
+      }
       console.log(
-        `[VideoRenderer] Đã thêm input video của bài viết gốc vào FFmpeg: ${postSegment!.mediaVideoPath}`
+        `[VideoRenderer] Đã thêm input video của bài viết gốc vào FFmpeg (từ ${postVideoStartSec.toFixed(2)}s, thời lượng ${postVideoPlayDuration.toFixed(2)}s): ${postSegment!.mediaVideoPath}`
       )
     }
 
@@ -372,12 +382,16 @@ export class VideoRendererService {
         currentVideoLabel = nextLabel
 
         // Video của bài viết đặt ở ngay dưới Card (y = 440) với kích thước khung hình (scale 1000x820)
-        // tpad giữ dừng ở frame đầu tiên trong lúc giọng TTS đọc nội dung bài viết (postTtsDuration)
-        // Ngay khi đọc xong, video bắt đầu chạy chuyển động từ frame 0 cùng âm thanh gốc
+        // tpad giữ dừng ở frame đầu tiên (tại postVideoStartSec) trong lúc giọng TTS đọc nội dung bài viết (postTtsDuration)
+        // Ngay khi đọc xong, video bắt đầu chạy chuyển động từ postVideoStartSec cùng âm thanh gốc
         const postVidLabel = 'v_post_vid'
         const vidEnable = `between(t,0,${st.endSec.toFixed(2)})`
+        const tpadFilter =
+          postVideoStartSec > 0
+            ? `tpad=start_mode=clone:start_duration=${postTtsDuration.toFixed(2)}:stop_mode=clone:stop_duration=2`
+            : `tpad=start_mode=clone:start_duration=${postTtsDuration.toFixed(2)}`
         filterParts.push(
-          `[${postVideoInputIdx}:v]tpad=start_mode=clone:start_duration=${postTtsDuration.toFixed(2)},scale=1000:820:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[${postVidLabel}_scaled]`
+          `[${postVideoInputIdx}:v]${tpadFilter},scale=1000:820:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[${postVidLabel}_scaled]`
         )
         filterParts.push(
           `[${currentVideoLabel}][${postVidLabel}_scaled]overlay=(W-w)/2:440:enable='${vidEnable}'[${postVidLabel}]`
@@ -532,33 +546,59 @@ export class VideoRendererService {
   private async prepareVideoAudioClip(
     videoPath: string,
     durationSec: number,
-    outputPath: string
+    outputPath: string,
+    startSec = 0
   ): Promise<void> {
     const hasAudio = await this.hasAudioStream(videoPath)
     if (hasAudio) {
       try {
         await new Promise<void>((resolve, reject) => {
-          const proc = spawn(this.ffmpegPath, [
-            '-y',
-            '-stream_loop',
-            '-1',
-            '-ss',
-            '0',
-            '-t',
-            durationSec.toFixed(2),
-            '-i',
-            videoPath,
-            '-vn',
-            '-c:a',
-            'libmp3lame',
-            '-ar',
-            '24000',
-            '-ac',
-            '1',
-            '-b:a',
-            '192k',
-            outputPath
-          ])
+          const safeStart = Math.max(0, startSec)
+          const ffmpegArgs =
+            safeStart > 0
+              ? [
+                  '-y',
+                  '-ss',
+                  safeStart.toFixed(2),
+                  '-t',
+                  durationSec.toFixed(2),
+                  '-i',
+                  videoPath,
+                  '-vn',
+                  '-af',
+                  `apad=whole_dur=${durationSec.toFixed(2)}`,
+                  '-c:a',
+                  'libmp3lame',
+                  '-ar',
+                  '24000',
+                  '-ac',
+                  '1',
+                  '-b:a',
+                  '192k',
+                  outputPath
+                ]
+              : [
+                  '-y',
+                  '-stream_loop',
+                  '-1',
+                  '-ss',
+                  '0',
+                  '-t',
+                  durationSec.toFixed(2),
+                  '-i',
+                  videoPath,
+                  '-vn',
+                  '-c:a',
+                  'libmp3lame',
+                  '-ar',
+                  '24000',
+                  '-ac',
+                  '1',
+                  '-b:a',
+                  '192k',
+                  outputPath
+                ]
+          const proc = spawn(this.ffmpegPath, ffmpegArgs)
           proc.on('close', (code) => {
             if (code === 0 && existsSync(outputPath)) resolve()
             else reject(new Error(`Trích xuất audio thất bại: code ${code}`))

@@ -10,6 +10,7 @@ import {
 } from 'node-edge-tts/dist/drm'
 import { WebSocket } from 'ws'
 import { TtsSegment, TtsWordTimestamp } from '../../../shared/types'
+import { normalizeTextForTts } from './tts-normalizer'
 
 // Monkey-patch _connectWebSocket trên EdgeTTS prototype:
 // Loại bỏ header `host: 'speech.platform.bing.com'` vốn khiến Microsoft Edge TTS API trả về HTTP 429
@@ -83,7 +84,8 @@ export class TtsService {
       mkdirSync(parentDir, { recursive: true })
     }
 
-    console.log(`[TtsService] Đang tạo giọng đọc (${text.length} ký tự) với voice: ${voice}`)
+    const ttsText = normalizeTextForTts(text)
+    console.log(`[TtsService] Đang tạo giọng đọc (${ttsText.length} ký tự) với voice: ${voice}`)
 
     const maxRetries = 5
     let lastError: unknown = null
@@ -99,7 +101,7 @@ export class TtsService {
           timeout: 15000
         })
 
-        await tts.ttsPromise(text, audioDestPath)
+        await tts.ttsPromise(ttsText, audioDestPath)
         lastError = null
         break
       } catch (err) {

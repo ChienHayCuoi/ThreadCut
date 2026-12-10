@@ -264,29 +264,33 @@ export function PreviewPane({
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  background: 'radial-gradient(circle at 50% 30%, #1e1b4b, #070b14 85%)',
+                  backgroundColor: '#080808',
+                  backgroundImage: [
+                    'radial-gradient(circle at 50% 50%, transparent 45%, rgba(0, 0, 0, 0.72) 100%)',
+                    'linear-gradient(to right, rgba(255, 255, 255, 0.2) 1px, transparent 1px)',
+                    'linear-gradient(to bottom, rgba(255, 255, 255, 0.2) 1px, transparent 1px)'
+                  ].join(', '),
+                  backgroundSize: '100% 100%, 25px 25px, 25px 25px',
                   zIndex: 0,
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '20px',
+                  justifyContent: 'flex-end',
+                  padding: '16px',
                   textAlign: 'center'
                 }}
               >
-                <div style={{ fontSize: '32px', marginBottom: '8px', opacity: 0.35 }}>🎬</div>
-                <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
-                  Chưa chọn video nền
-                </div>
                 <div
                   style={{
                     fontSize: '10px',
-                    color: '#475569',
-                    marginTop: '4px',
-                    lineHeight: 1.4
+                    color: 'rgba(255, 255, 255, 0.55)',
+                    background: 'rgba(0, 0, 0, 0.55)',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(255, 255, 255, 0.12)'
                   }}
                 >
-                  Chọn video từ máy để xem chuyển động loop tại đây
+                  Nền mặc định: Sọc caro (tải video để thay thế)
                 </div>
               </div>
             )}

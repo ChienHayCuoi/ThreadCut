@@ -167,7 +167,7 @@ export function RenderControls({
           <input
             type="text"
             readOnly
-            placeholder="Chưa chọn video (Bấm 'Chọn file video' bên phải)..."
+            placeholder="Đang dùng nền mặc định (Sọc caro) — Bấm 'Chọn file video' để thay thế..."
             value={backgroundVideoPath}
             style={{
               flex: 1,

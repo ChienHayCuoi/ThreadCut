@@ -26,6 +26,11 @@ const DEFAULT_ABBREVIATIONS: Record<string, string> = {
   nch: 'nói chung',
   đhs: 'không hiểu sao',
   tgian: 'thời gian',
+  s: 'sao',
+  vcl: 'vi xi eo',
+  nm: 'nhưng mà',
+  dm: 'đù má',
+  đm: 'đèo mẹ',
 
   // Đại từ, xưng hô, gia đình
   mng: 'mọi người',
@@ -43,6 +48,10 @@ const DEFAULT_ABBREVIATIONS: Record<string, string> = {
   ace: 'anh chị em',
   ce: 'chị em',
   gđ: 'gia đình',
+  b: 'bạn',
+  t: 'tao',
+  ST: 'Sơn Tùng',
+  GPT: 'gi pi ti',
 
   // Học tập, công việc, địa danh, hành chính
   hs: 'học sinh',
@@ -76,7 +85,11 @@ const DEFAULT_ABBREVIATIONS: Record<string, string> = {
   thx: 'cảm ơn',
   pls: 'làm ơn',
   plz: 'làm ơn',
-  kb: 'kết bạn'
+  kb: 'kết bạn',
+  kk: 'ka ka',
+  gr: 'gờ rúp',
+  xhtd: 'xâm hại tình dục',
+  v: 'vậy'
 }
 
 function escapeRegExp(value: string): string {

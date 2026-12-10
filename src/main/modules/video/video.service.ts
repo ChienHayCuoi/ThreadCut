@@ -290,27 +290,12 @@ export class VideoRendererService {
     if (hasBgVideo) {
       ffmpegArgs.push('-stream_loop', '-1', '-i', template.backgroundVideoPath!)
     } else {
-      // Chế độ 1: Animated Motion Gradient tự sinh chuyển động bởi FFmpeg
-      const style = template.generatorStyle || 'midnight_blue'
-      let c0 = '0x0a0f1d'
-      let c1 = '0x1e1b4b'
-
-      if (style === 'cyber_purple') {
-        c0 = '0x110726'
-        c1 = '0x4a044e'
-      } else if (style === 'emerald_dark') {
-        c0 = '0x021a12'
-        c1 = '0x064e3b'
-      } else if (style === 'sunset_glow') {
-        c0 = '0x1c0a00'
-        c1 = '0x450a0a'
-      }
-
+      // Nền mặc định: sọc caro lưới trắng mảnh trên nền đen kèm vignette nhẹ ở viền
       ffmpegArgs.push(
         '-f',
         'lavfi',
         '-i',
-        `gradients=s=1080x1920:c0=${c0}:c1=${c1}:x0=540:y0=0:x1=540:y1=1920:speed=0.003:d=${Math.ceil(totalDuration) + 2},format=yuv420p`
+        `color=c=#080808:s=1080x1920:r=30:d=${Math.ceil(totalDuration) + 2},drawgrid=w=90:h=90:t=2:c=white@0.22,vignette=angle=PI/4,format=yuv420p`
       )
     }
 

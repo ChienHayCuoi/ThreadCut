@@ -24,13 +24,14 @@ const DEFAULT_ABBREVIATIONS: Record<string, string> = {
   bthg: 'bình thường',
   rùi: 'rồi',
   nch: 'nói chung',
-  đhs: 'không hiểu sao',
+  đhs: 'đéo hiểu sao',
   tgian: 'thời gian',
   s: 'sao',
   vcl: 'vi xi eo',
   nm: 'nhưng mà',
   dm: 'đù má',
   đm: 'đèo mẹ',
+  nma: 'nhưng mà',
 
   // Đại từ, xưng hô, gia đình
   mng: 'mọi người',

@@ -1,7 +1,6 @@
 import { app, shell, BrowserWindow, ipcMain, protocol } from 'electron'
 import { join, extname, normalize } from 'path'
-import { existsSync, statSync, createReadStream } from 'fs'
-import { Readable } from 'stream'
+import { existsSync, statSync, createReadStream, type ReadStream } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -43,6 +42,33 @@ function getMimeType(filePath: string): string {
     default:
       return 'application/octet-stream'
   }
+}
+
+function nodeStreamToWeb(nodeStream: ReadStream): ReadableStream<Uint8Array> {
+  let closed = false
+  return new ReadableStream({
+    start(controller) {
+      nodeStream.on('data', (chunk: Buffer | string) => {
+        if (closed) return
+        const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        controller.enqueue(new Uint8Array(bytes))
+      })
+      nodeStream.on('end', () => {
+        if (closed) return
+        closed = true
+        controller.close()
+      })
+      nodeStream.on('error', (err) => {
+        if (closed) return
+        closed = true
+        controller.error(err)
+      })
+    },
+    cancel() {
+      closed = true
+      nodeStream.destroy()
+    }
+  })
 }
 
 // Đăng ký custom protocol đặc quyền để phát video trực tiếp trong Renderer
@@ -139,9 +165,10 @@ app.whenReady().then(() => {
       if (rangeHeader) {
         const parts = rangeHeader.replace(/bytes=/, '').split('-')
         const start = parseInt(parts[0], 10)
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1
+        const rawEnd = parts[1] ? parseInt(parts[1], 10) : fileSize - 1
+        const end = Math.min(rawEnd, fileSize - 1)
 
-        if (isNaN(start) || start >= fileSize) {
+        if (isNaN(start) || isNaN(end) || start < 0 || start > end || start >= fileSize) {
           return new Response(null, {
             status: 416,
             headers: {
@@ -153,7 +180,7 @@ app.whenReady().then(() => {
 
         const chunkSize = end - start + 1
         const nodeStream = createReadStream(targetPath, { start, end })
-        const webStream = Readable.toWeb(nodeStream)
+        const webStream = nodeStreamToWeb(nodeStream)
 
         return new Response(webStream as unknown as BodyInit, {
           status: 206,
@@ -168,7 +195,7 @@ app.whenReady().then(() => {
 
       // Trả về toàn bộ file nếu request không có header Range
       const nodeStream = createReadStream(targetPath)
-      const webStream = Readable.toWeb(nodeStream)
+      const webStream = nodeStreamToWeb(nodeStream)
 
       return new Response(webStream as unknown as BodyInit, {
         status: 200,

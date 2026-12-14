@@ -131,18 +131,37 @@ function compileMatcher(dict: Record<string, string>): CompiledMatcher {
 
 const DEFAULT_MATCHER = compileMatcher(DEFAULT_ABBREVIATIONS)
 
+// Emoji / icon cảm xúc (Extended_Pictographic, variation selectors, ZWJ, keycap, cờ quốc gia)
+const EMOJI_PATTERN =
+  /(?:\p{Extended_Pictographic}|[\uFE0E\uFE0F\u{1F1E6}-\u{1F1FF}]|\u200D|\u20E3)+/gu
+// Ký tự đặc biệt (ký hiệu toán học/tiền tệ/biểu tượng \p{S}, ký tự format/đặc biệt như * # _ ~ ` | \ / @ [ ] { })
+const SPECIAL_CHAR_PATTERN = /[\p{S}*#_~`|\\/@[\]{}]+/gu
+
+/** Loại bỏ icon cảm xúc và ký tự đặc biệt để AI (Edge-TTS) không đọc thành chữ/ký hiệu thừa. */
+export function stripEmojisAndSpecialChars(text: string): string {
+  return text
+    .replace(EMOJI_PATTERN, ' ')
+    .replace(SPECIAL_CHAR_PATTERN, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .trim()
+}
+
 export function normalizeTextForTts(
   text: string,
   customAbbreviations?: Record<string, string>
 ): string {
   if (!text) return text
 
+  const cleaned = stripEmojisAndSpecialChars(text)
+  if (!cleaned) return ''
+
   const matcher =
     customAbbreviations && Object.keys(customAbbreviations).length > 0
       ? compileMatcher({ ...DEFAULT_ABBREVIATIONS, ...customAbbreviations })
       : DEFAULT_MATCHER
 
-  return text.replace(
+  return cleaned.replace(
     matcher.pattern,
     (fullMatch, skippedToken?: string, num?: string, unit?: string, abbr?: string) => {
       if (skippedToken) return skippedToken

@@ -213,10 +213,17 @@ export class TtsService {
 
     // 2. Audio các bình luận
     for (let i = 0; i < comments.length; i++) {
+      const c = comments[i]
+      if (!normalizeTextForTts(c.text)) {
+        console.log(
+          `[TtsService] Bỏ qua bình luận #${i + 1} vì không còn chữ đọc được sau khi lọc icon/ký tự đặc biệt.`
+        )
+        continue
+      }
+
       // Delay 2000ms giữa các request để bảo đảm an toàn với Edge-TTS server tránh rate limit 429
       await sleep(2000)
 
-      const c = comments[i]
       onProgress?.(i + 2, total, `Tạo giọng đọc bình luận #${i + 1} của @${c.author}`)
       const commentAudioPath = join(outputBaseDir, `audio_comment_${i + 1}.mp3`)
       const commentTts = await this.generateSpeech(c.text, voice, commentAudioPath, rate)

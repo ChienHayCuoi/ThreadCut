@@ -11,9 +11,9 @@ export class ThreadsCrawler {
   async crawlPost(url: string): Promise<ThreadPostDetail> {
     console.log(`[Crawler] Bắt đầu cào dữ liệu từ URL: ${url}`)
 
-    // Chuẩn hóa URL
+    // Chuẩn hóa URL về threads.com (khớp domain đăng nhập trong persist:threads)
     let cleanUrl = url.trim().split('?')[0]
-    cleanUrl = cleanUrl.replace(/^(https?:\/\/)?(www\.)?threads\.com/i, 'https://www.threads.net')
+    cleanUrl = cleanUrl.replace(/^(https?:\/\/)?(www\.)?threads\.net/i, 'https://www.threads.com')
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
       cleanUrl = 'https://' + cleanUrl
     }
@@ -25,6 +25,7 @@ export class ThreadsCrawler {
         show: false,
         webPreferences: {
           offscreen: true,
+          backgroundThrottling: false,
           partition: 'persist:threads',
           sandbox: false
         }
@@ -114,6 +115,19 @@ export class ThreadsCrawler {
     detectedVideoUrls: string[] = []
   ): Promise<ThreadPostDetail> {
     try {
+      const cookies = await win.webContents.session.cookies.get({})
+      const hasSession = cookies.some(
+        (c) =>
+          c.domain &&
+          (c.domain.includes('threads.com') ||
+            c.domain.includes('threads.net') ||
+            c.domain.includes('instagram.com')) &&
+          c.name === 'sessionid'
+      )
+      console.log(
+        `[Crawler] Trạng thái session Threads: ${hasSession ? 'Đã đăng nhập' : 'Chưa đăng nhập (khách)'}`
+      )
+
       // 0. Kiểm tra trạng thái trang (bài viết bị xóa, không tồn tại hoặc bị chặn giới hạn đối tượng)
       const pageStatus = (await win.webContents.executeJavaScript(`
       (() => {
@@ -154,162 +168,284 @@ export class ThreadsCrawler {
         )
       }
 
-      // Cho scroll nhẹ nhiều lần xuống dưới để trigger Threads nạp toàn bộ bình luận
-      await win.webContents.executeJavaScript(`
-      new Promise((resolve) => {
-        let step = 0;
-        const timer = setInterval(() => {
-          window.scrollBy(0, 900);
-          step++;
-          if (step >= 3) {
-            clearInterval(timer);
-            setTimeout(resolve, 1000);
-          }
-        }, 500);
-      })
-    `)
+      // Cuộn nhiều nhịp xuống dưới và thu thập tăng dần (tránh mất comment khi Threads virtualize DOM)
+      const crawlData = (await win.webContents.executeJavaScript(`
+        (async () => {
+          const MAX_SCROLL_STEPS = 45;
+          const TARGET_ARTICLES = 60;
+          const MAX_STAGNANT_STEPS = 6;
+          const SCROLL_DELAY_MS = 1000;
 
-      const rawArticles = (await win.webContents.executeJavaScript(`
-        (() => {
-          let containers = Array.from(document.querySelectorAll('article'));
-          if (containers.length === 0) {
-            containers = Array.from(document.querySelectorAll('[data-pressable-container="true"]'));
-          }
-          containers = containers.filter(c => c.querySelector('a[href*="/@"]'));
-          containers = containers.filter(c => !containers.some(other => other !== c && other.contains(c)));
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const collected = new Map();
 
-          return containers.map((c, i) => {
-            const userLink = c.querySelector('a[href*="/@"]');
-            let domUser = '';
-            if (userLink) {
-              const href = userLink.getAttribute('href') || '';
-              const match = href.match(/@([^/?#]+)/);
-              if (match) domUser = match[1];
+          const extractVisible = () => {
+            let containers = Array.from(document.querySelectorAll('article'));
+            if (containers.length === 0) {
+              containers = Array.from(document.querySelectorAll('[data-pressable-container="true"]'));
             }
+            containers = containers.filter(c => c.querySelector('a[href*="/@"]'));
+            containers = containers.filter(c => !containers.some(other => other !== c && other.contains(c)));
 
-            const avatarEl = c.querySelector('a[href*="/@"] img, img[alt*="profile" i], img[alt*="avatar" i]') || c.querySelector('img');
-            const avatarSrc = avatarEl ? (avatarEl.currentSrc || avatarEl.src || '') : '';
-
-            let videoUrl = '';
-            let videoPoster = '';
-            const videoEl = c.querySelector('video');
-            const hasVideo = Boolean(videoEl);
-            if (videoEl) {
-              const candidateSrc = videoEl.currentSrc || videoEl.src || '';
-              if (candidateSrc && !candidateSrc.startsWith('blob:')) {
-                videoUrl = candidateSrc;
+            for (let i = 0; i < containers.length; i++) {
+              const c = containers[i];
+              const userLink = c.querySelector('a[href*="/@"]');
+              let domUser = '';
+              if (userLink) {
+                const href = userLink.getAttribute('href') || '';
+                const match = href.match(/@([^/?#]+)/);
+                if (match) domUser = match[1];
               }
-              if (!videoUrl) {
-                const srcEl = videoEl.querySelector('source');
-                if (srcEl && srcEl.src && !srcEl.src.startsWith('blob:')) {
-                  videoUrl = srcEl.src;
+
+              const postLink = c.querySelector('a[href*="/post/"]');
+              const postHref = postLink ? (postLink.getAttribute('href') || '').split('?')[0] : '';
+
+              const avatarEl =
+                c.querySelector(
+                  'a[href*="/@"] img, img[alt*="profile" i], img[alt*="avatar" i], img[alt*="ảnh đại diện" i]'
+                ) ||
+                Array.from(c.querySelectorAll('img')).find((img) => {
+                  const r = img.getBoundingClientRect();
+                  return r.width > 0 && r.width <= 48 && r.height > 0 && r.height <= 48;
+                }) ||
+                null;
+              const avatarSrc = avatarEl ? (avatarEl.currentSrc || avatarEl.src || '') : '';
+
+              let videoUrl = '';
+              let videoPoster = '';
+              const videoEl = c.querySelector('video');
+              const hasVideo = Boolean(videoEl);
+              if (videoEl) {
+                const candidateSrc = videoEl.currentSrc || videoEl.src || '';
+                if (candidateSrc && !candidateSrc.startsWith('blob:')) {
+                  videoUrl = candidateSrc;
+                }
+                if (!videoUrl) {
+                  const srcEl = videoEl.querySelector('source');
+                  if (srcEl && srcEl.src && !srcEl.src.startsWith('blob:')) {
+                    videoUrl = srcEl.src;
+                  }
+                }
+                videoPoster = videoEl.poster || '';
+              }
+
+              const allImgs = Array.from(c.querySelectorAll('img'));
+              const contentImages = [];
+              // Nếu bài viết hoặc comment có video thì không lấy ảnh đính kèm (để tránh lấy nhầm poster/thumbnail video)
+              if (!hasVideo) {
+                for (const img of allImgs) {
+                  if (img === avatarEl) continue;
+                  const src = img.currentSrc || img.src || '';
+                  if (!src) continue;
+                  if (src === avatarSrc) continue;
+                  if (src.startsWith('data:') || src.includes('/rsrc.php/') || src.includes('/emoji.php')) continue;
+                  const alt = (img.getAttribute('alt') || '').toLowerCase();
+                  if (alt.includes('verified') || alt.includes('xác minh')) continue;
+
+                  const rect = img.getBoundingClientRect();
+                  const nw = img.naturalWidth || 0;
+                  const nh = img.naturalHeight || 0;
+                  if ((rect.width > 0 && rect.width < 45 && rect.height > 0 && rect.height < 45) || (nw > 0 && nw < 45 && nh > 0 && nh < 45)) {
+                    continue;
+                  }
+                  if (!contentImages.includes(src)) {
+                    contentImages.push(src);
+                  }
+                }
+
+                const bgElements = Array.from(c.querySelectorAll('[style*="background-image"]'));
+                for (const bgEl of bgElements) {
+                  const bg = bgEl.style.backgroundImage || '';
+                  const m = bg.match(/url\\(["']?(https?:[^"']+)["']?\\)/);
+                  if (m && m[1] && m[1] !== avatarSrc && !contentImages.includes(m[1])) {
+                    contentImages.push(m[1]);
+                  }
                 }
               }
-              videoPoster = videoEl.poster || '';
-            }
 
-            const allImgs = Array.from(c.querySelectorAll('img'));
-            const contentImages = [];
-            // Nếu bài viết hoặc comment có video thì không lấy ảnh đính kèm (để tránh lấy nhầm poster/thumbnail video)
-            if (!hasVideo) {
-              for (const img of allImgs) {
-                if (img === avatarEl) continue;
-                const src = img.currentSrc || img.src || '';
-                if (!src) continue;
-                if (src === avatarSrc) continue;
-                if (src.startsWith('data:') || src.includes('/rsrc.php/') || src.includes('/emoji.php')) continue;
-                const alt = (img.getAttribute('alt') || '').toLowerCase();
-                if (alt.includes('verified') || alt.includes('xác minh')) continue;
+              // Bóc tách nội dung văn bản chuẩn xác trực tiếp từ các phần tử [dir="auto"]
+              let contentText = '';
+              const dirEls = Array.from(c.querySelectorAll('[dir="auto"]'));
+              for (const el of dirEls) {
+                const clone = el.cloneNode(true);
+                const transBtns = clone.querySelectorAll('button, [role="button"]');
+                transBtns.forEach(b => {
+                  const bt = (b.innerText || '').toLowerCase();
+                  if (bt.includes('translate') || bt.includes('dịch') || bt.includes('original')) {
+                    b.remove();
+                  }
+                });
 
-                const rect = img.getBoundingClientRect();
-                const nw = img.naturalWidth || 0;
-                const nh = img.naturalHeight || 0;
-                if ((rect.width > 0 && rect.width < 45 && rect.height > 0 && rect.height < 45) || (nw > 0 && nw < 45 && nh > 0 && nh < 45)) {
-                  continue;
-                }
-                if (!contentImages.includes(src)) {
-                  contentImages.push(src);
-                }
-              }
+                let t = (clone.innerText || '').trim();
+                t = t.replace(/\\s*(Translate|Dịch|See translation|Xem bản dịch)$/i, '').trim();
 
-              const bgElements = Array.from(c.querySelectorAll('[style*="background-image"]'));
-              for (const bgEl of bgElements) {
-                const bg = bgEl.style.backgroundImage || '';
-                const m = bg.match(/url\\(["']?(https?:[^"']+)["']?\\)/);
-                if (m && m[1] && m[1] !== avatarSrc && !contentImages.includes(m[1])) {
-                  contentImages.push(m[1]);
+                if (!t || t.toLowerCase() === domUser.toLowerCase() || t === 'Author' || t === 'Tác giả' || t === '·') continue;
+                if (/^[0-9]+[smhdw]$/i.test(t)) continue;
+                if (/^[0-9.,]+[KMB]?$/i.test(t)) continue;
+                if (/^(Follow|Following|Theo dõi|Đang theo dõi)$/i.test(t)) continue;
+                if (/^(Like|Reply|Repost|Share|Save|Sort|Top|More)$/i.test(t)) continue;
+                if (/^(View activity|Xem hoạt động|Reply to|Trả lời)/i.test(t)) continue;
+
+                if (t.length > contentText.length) {
+                  contentText = t;
                 }
               }
-            }
 
-            // Bóc tách nội dung văn bản chuẩn xác trực tiếp từ các phần tử [dir="auto"]
-            let contentText = '';
-            const dirEls = Array.from(c.querySelectorAll('[dir="auto"]'));
-            for (const el of dirEls) {
-              const clone = el.cloneNode(true);
-              const transBtns = clone.querySelectorAll('button, [role="button"]');
-              transBtns.forEach(b => {
-                const bt = (b.innerText || '').toLowerCase();
-                if (bt.includes('translate') || bt.includes('dịch') || bt.includes('original')) {
-                  b.remove();
+              // Fallback cho bài viết đầu tiên nếu chưa có
+              if (collected.size === 0 && i === 0 && !contentText && document.title) {
+                contentText = document.title.replace(/\\s*•\\s*Threads$/i, '').trim();
+              }
+
+              // Lấy likes count từ các dòng số tương tác ở cuối container
+              const allLines = (c.innerText || '').split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
+              const metricNums = [];
+              for (let j = allLines.length - 1; j >= 0; j--) {
+                const l = allLines[j];
+                if (/^[0-9.,]+[KMB]?$/i.test(l) && !/^[0-9]+[smhdw]$/i.test(l)) {
+                  metricNums.unshift(l);
+                } else if (metricNums.length > 0) {
+                  break;
                 }
-              });
+              }
+              const likesStr = metricNums.length > 0 ? metricNums[0] : '0';
+              const finalText = contentText || (c.innerText || '').trim();
+              const dedupKey = postHref || (domUser + '|' + finalText.slice(0, 120));
 
-              let t = (clone.innerText || '').trim();
-              t = t.replace(/\\s*(Translate|Dịch|See translation|Xem bản dịch)$/i, '').trim();
-
-              if (!t || t.toLowerCase() === domUser.toLowerCase() || t === 'Author' || t === 'Tác giả' || t === '·') continue;
-              if (/^[0-9]+[smhdw]$/i.test(t)) continue;
-              if (/^[0-9.,]+[KMB]?$/i.test(t)) continue;
-              if (/^(Follow|Following|Theo dõi|Đang theo dõi)$/i.test(t)) continue;
-              if (/^(Like|Reply|Repost|Share|Save|Sort|Top|More)$/i.test(t)) continue;
-              if (/^(View activity|Xem hoạt động|Reply to|Trả lời)/i.test(t)) continue;
-
-              if (t.length > contentText.length) {
-                contentText = t;
+              const existing = collected.get(dedupKey);
+              if (!existing) {
+                collected.set(dedupKey, {
+                  text: finalText,
+                  avatar: avatarSrc,
+                  domUser,
+                  hasVideo,
+                  videoUrl,
+                  videoPoster,
+                  images: contentImages,
+                  likesStr
+                });
+              } else {
+                // Cập nhật thêm ảnh/video nếu ở lần cuộn trước ảnh đang lazy-load
+                for (const imgUrl of contentImages) {
+                  if (!existing.images.includes(imgUrl)) {
+                    existing.images.push(imgUrl);
+                  }
+                }
+                if (!existing.videoUrl && videoUrl) {
+                  existing.hasVideo = hasVideo;
+                  existing.videoUrl = videoUrl;
+                }
+                if (!existing.avatar && avatarSrc) {
+                  existing.avatar = avatarSrc;
+                }
               }
             }
+          };
 
-            // Fallback cho bài viết đầu tiên nếu chưa có
-            if (i === 0 && !contentText && document.title) {
-              contentText = document.title.replace(/\\s*•\\s*Threads$/i, '').trim();
+          extractVisible();
+          const findScrollableHost = () => {
+            const firstContainer = document.querySelector('article, [data-pressable-container="true"]');
+            let el = firstContainer ? firstContainer.parentElement : null;
+            while (el && el !== document.body && el !== document.documentElement) {
+              const style = window.getComputedStyle(el);
+              if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 20) {
+                return el;
+              }
+              el = el.parentElement;
             }
+            return null;
+          };
 
-            // Lấy likes count từ các dòng số tương tác ở cuối container
-            const allLines = (c.innerText || '').split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
-            const metricNums = [];
-            for (let j = allLines.length - 1; j >= 0; j--) {
-              const l = allLines[j];
-              if (/^[0-9.,]+[KMB]?$/i.test(l) && !/^[0-9]+[smhdw]$/i.test(l)) {
-                metricNums.unshift(l);
-              } else if (metricNums.length > 0) {
-                break;
+          const clickShowMoreButtons = () => {
+            const buttons = Array.from(document.querySelectorAll('div[role="button"], button'));
+            for (const btn of buttons) {
+              const label = (btn.innerText || '').trim().toLowerCase();
+              if (
+                /^(view more|xem thêm|show more|load more|hiển thị thêm)/.test(label) &&
+                !label.includes('log in') &&
+                !label.includes('đăng nhập')
+              ) {
+                try {
+                  btn.click();
+                } catch {}
               }
             }
-            const likesStr = metricNums.length > 0 ? metricNums[0] : '0';
+          };
 
-            return {
-              text: contentText || (c.innerText || '').trim(),
-              avatar: avatarSrc,
-              domUser,
-              hasVideo,
-              videoUrl,
-              videoPoster,
-              images: contentImages,
-              likesStr
+          let stagnantSteps = 0;
+          let stepsRun = 0;
+          let lastScrollDebug = { scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
+          for (let step = 0; step < MAX_SCROLL_STEPS && collected.size < TARGET_ARTICLES; step++) {
+            stepsRun = step + 1;
+            const prevCount = collected.size;
+            const scrollHost = findScrollableHost();
+            const scrollTarget = scrollHost || document.scrollingElement || document.documentElement;
+            const prevHeight = scrollTarget.scrollHeight;
+
+            clickShowMoreButtons();
+            const nextTop = Math.min(scrollTarget.scrollTop + 1400, scrollTarget.scrollHeight);
+            scrollTarget.scrollTop = nextTop;
+            if (!scrollHost) {
+              window.scrollTo(0, nextTop);
+            }
+            scrollTarget.dispatchEvent(new Event('scroll', { bubbles: true }));
+            window.dispatchEvent(new Event('scroll'));
+
+            await sleep(SCROLL_DELAY_MS);
+            extractVisible();
+            const newHeight = scrollTarget.scrollHeight;
+            lastScrollDebug = {
+              scrollTop: Math.round(scrollTarget.scrollTop),
+              scrollHeight: newHeight,
+              clientHeight: scrollTarget.clientHeight
             };
-          });
+            if (collected.size === prevCount && newHeight <= prevHeight) {
+              stagnantSteps++;
+              if (stagnantSteps >= MAX_STAGNANT_STEPS) break;
+            } else {
+              stagnantSteps = 0;
+            }
+          }
+
+          const hasLoginDialog = Boolean(
+            document.querySelector('[role="dialog"]') &&
+              /log in|đăng nhập/i.test(document.querySelector('[role="dialog"]')?.innerText || '')
+          );
+
+          return {
+            items: Array.from(collected.values()),
+            debug: {
+              stepsRun,
+              collectedCount: collected.size,
+              hasLoginDialog,
+              ...lastScrollDebug,
+              url: window.location.href
+            }
+          };
         })()
-      `)) as Array<{
-        text: string
-        avatar: string
-        domUser: string
-        hasVideo: boolean
-        videoUrl?: string
-        videoPoster?: string
-        images?: string[]
-        likesStr?: string
-      }>
+      `)) as {
+        items: Array<{
+          text: string
+          avatar: string
+          domUser: string
+          hasVideo: boolean
+          videoUrl?: string
+          videoPoster?: string
+          images?: string[]
+          likesStr?: string
+        }>
+        debug: {
+          stepsRun: number
+          collectedCount: number
+          hasLoginDialog: boolean
+          scrollTop: number
+          scrollHeight: number
+          clientHeight: number
+          url: string
+        }
+      }
+
+      console.log('[Crawler] Kết quả quét DOM:', crawlData?.debug)
+      const rawArticles = crawlData?.items || []
 
       if (Array.isArray(rawArticles) && rawArticles.length > 0) {
         // Trích xuất username từ URL: threads.net/@username/post/...
@@ -321,7 +457,7 @@ export class ThreadsCrawler {
         const mainAuthor = rawArticles[0].domUser || first.username || urlUser || 'threads_user'
         const mainText = first.content || 'Nội dung bài viết Threads'
         const mainAvatar = rawArticles[0].avatar || ''
-        const mainLikes = first.likesCount
+        const mainLikes = first.likesCount || this.parseMetrics(rawArticles[0].likesStr || '')
 
         // 1.1 Tìm URL video của bài viết gốc (từ DOM, JSON payload của Threads, og:video hoặc network)
         const postCodeMatch = url.match(/\/post\/([^/?#]+)/)
@@ -332,9 +468,9 @@ export class ThreadsCrawler {
           rawArticles[0].videoUrl && !rawArticles[0].videoUrl.startsWith('blob:')
             ? rawArticles[0].videoUrl
             : undefined
-        const networkVideoUrl = detectedVideoUrls.find(
-          (u) => !u.includes('bytestart=') && !u.includes('byteend=')
-        ) || detectedVideoUrls[0]
+        const networkVideoUrl =
+          detectedVideoUrls.find((u) => !u.includes('bytestart=') && !u.includes('byteend=')) ||
+          detectedVideoUrls[0]
 
         let mainVideoUrl: string | undefined = undefined
         if (rawArticles[0].hasVideo || embeddedVideoUrl) {
@@ -379,44 +515,63 @@ export class ThreadsCrawler {
         }
         const localImagePath = localImagePaths.length > 0 ? localImagePaths[0] : undefined
 
-        // 2. Phân tích các bình luận tiếp theo
-        const comments: ThreadComment[] = []
-        for (let i = 1; i < rawArticles.length && comments.length < 35; i++) {
+        // 2. Phân tích các bình luận tiếp theo: ưu tiên bình luận có ảnh trước, sau đó tới bình luận text, tối đa 20
+        const imageCandidates: Array<{
+          index: number
+          raw: (typeof rawArticles)[number]
+          item: ReturnType<ThreadsCrawler['parseArticleText']>
+          commentUser: string
+        }> = []
+        const textCandidates: typeof imageCandidates = []
+
+        for (let i = 1; i < rawArticles.length; i++) {
           const raw = rawArticles[i]
           const item = this.parseArticleText(raw.text, raw.domUser)
           const commentUser = raw.domUser || item.username || `user_${i}`
-          if (item.content && item.content !== mainText) {
-            const commentImages = raw.images || []
-            const commentImageUrl = commentImages.length > 0 ? commentImages[0] : undefined
-            let commentLocalPath: string | undefined = undefined
-
-            if (commentImageUrl) {
-              try {
-                const ext = commentImageUrl.includes('.png') ? 'png' : 'jpg'
-                const dest = join(tempDir, `comment_img_${i}_${Date.now()}.${ext}`)
-                await this.downloadFile(commentImageUrl, dest)
-                if (existsSync(dest)) {
-                  commentLocalPath = dest
-                  console.log(`[Crawler] Tải ảnh bình luận @${commentUser} thành công: ${dest}`)
-                }
-              } catch (cImgErr) {
-                console.warn(`[Crawler] Lỗi tải ảnh bình luận ${i}:`, cImgErr)
-              }
+          const hasMedia = Boolean(raw.images && raw.images.length > 0)
+          if ((item.content || hasMedia) && item.content !== mainText) {
+            const candidate = { index: i, raw, item, commentUser }
+            if (hasMedia) {
+              imageCandidates.push(candidate)
+            } else {
+              textCandidates.push(candidate)
             }
-
-            comments.push({
-              id: `comment-${i}`,
-              author: {
-                username: commentUser,
-                avatarUrl: raw.avatar || ''
-              },
-              text: item.content,
-              likesCount: item.likesCount,
-              imageUrl: commentImageUrl,
-              mediaUrls: commentImages,
-              localImagePath: commentLocalPath
-            })
           }
+        }
+
+        const selectedCandidates = [...imageCandidates, ...textCandidates].slice(0, 20)
+        const comments: ThreadComment[] = []
+        for (const { index: i, raw, item, commentUser } of selectedCandidates) {
+          const commentImages = raw.images || []
+          const commentImageUrl = commentImages.length > 0 ? commentImages[0] : undefined
+          let commentLocalPath: string | undefined = undefined
+
+          if (commentImageUrl) {
+            try {
+              const ext = commentImageUrl.includes('.png') ? 'png' : 'jpg'
+              const dest = join(tempDir, `comment_img_${i}_${Date.now()}.${ext}`)
+              await this.downloadFile(commentImageUrl, dest)
+              if (existsSync(dest)) {
+                commentLocalPath = dest
+                console.log(`[Crawler] Tải ảnh bình luận @${commentUser} thành công: ${dest}`)
+              }
+            } catch (cImgErr) {
+              console.warn(`[Crawler] Lỗi tải ảnh bình luận ${i}:`, cImgErr)
+            }
+          }
+
+          comments.push({
+            id: `comment-${i}`,
+            author: {
+              username: commentUser,
+              avatarUrl: raw.avatar || ''
+            },
+            text: item.content,
+            likesCount: item.likesCount || this.parseMetrics(raw.likesStr || ''),
+            imageUrl: commentImageUrl,
+            mediaUrls: commentImages,
+            localImagePath: commentLocalPath
+          })
         }
 
         console.log(
@@ -605,7 +760,9 @@ export class ThreadsCrawler {
     // Bỏ qua dòng timestamp (vd: "18h", "15m", "2d", "17 giờ", "vài giây trước", "15 phút trước")
     if (
       idx < lines.length &&
-      /^(\d+[smhdw]|vài|hôm|người|just|vừa|\d+\s*(giờ|ngày|phút|giây|h|m|s|d|w|y))/i.test(lines[idx])
+      /^(\d+[smhdw]|vài|hôm|người|just|vừa|\d+\s*(giờ|ngày|phút|giây|h|m|s|d|w|y))/i.test(
+        lines[idx]
+      )
     ) {
       idx++
     }

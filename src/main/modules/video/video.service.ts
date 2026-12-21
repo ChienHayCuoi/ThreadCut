@@ -1,7 +1,12 @@
 import { join, dirname } from 'path'
 import { existsSync, writeFileSync, mkdirSync, statSync } from 'fs'
 import { spawn } from 'child_process'
-import { VideoTemplateConfig, VideoJobProgress, TtsSegment } from '../../../shared/types'
+import {
+  VideoTemplateConfig,
+  VideoJobProgress,
+  TtsSegment,
+  WatermarkConfig
+} from '../../../shared/types'
 
 export class VideoRendererService {
   private ffmpegPath: string
@@ -131,7 +136,8 @@ export class VideoRendererService {
     outputFilePath: string,
     onProgress?: (progress: VideoJobProgress) => void,
     customPostVideoDurationSec?: number,
-    customPostVideoStartSec?: number
+    customPostVideoStartSec?: number,
+    watermark?: WatermarkConfig
   ): Promise<string> {
     const outputDir = join(outputFilePath, '..')
     if (!existsSync(outputDir)) {
@@ -266,9 +272,9 @@ export class VideoRendererService {
       `[VideoRenderer] Master audio: ${masterAudioDuration.toFixed(2)}s, Tổng thời lượng video: ${totalDuration.toFixed(2)}s`
     )
 
-    // 3. Tạo file phụ đề karaoke .ass đồng bộ chuẩn xác
+    // 3. Tạo file phụ đề karaoke .ass (và watermark nếu bật) đồng bộ chuẩn xác
     const assSubtitlePath = join(outputDir, `subtitles_${Date.now()}.ass`)
-    this.generateAssSubtitles(segmentTimings, assSubtitlePath)
+    this.generateAssSubtitles(segmentTimings, assSubtitlePath, totalDuration, watermark)
 
     onProgress?.({
       step: 'rendering_video',
@@ -668,9 +674,13 @@ export class VideoRendererService {
       endSec: number
       ttsEndSec?: number
     }>,
-    assPath: string
+    assPath: string,
+    totalDurationSec: number,
+    watermark?: WatermarkConfig
   ): void {
     const lines: string[] = []
+    const wmText = watermark?.enabled ? (watermark.text || '').trim() : ''
+    const hasWatermark = wmText.length > 0
 
     lines.push('[Script Info]')
     lines.push('ScriptType: v4.00+')
@@ -686,9 +696,31 @@ export class VideoRendererService {
     lines.push(
       'Style: Karaoke,Arial,60,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,5,3,2,60,60,340,1'
     )
+    if (hasWatermark) {
+      const clampedOpacity = Math.min(1, Math.max(0.1, Number(watermark?.opacity) || 0.45))
+      const textAlpha = Math.round((1 - clampedOpacity) * 255)
+        .toString(16)
+        .padStart(2, '0')
+        .toUpperCase()
+      const outlineAlpha = Math.round((1 - clampedOpacity * 0.75) * 255)
+        .toString(16)
+        .padStart(2, '0')
+        .toUpperCase()
+      const alignment =
+        watermark?.position === 'top-right' ? 9 : watermark?.position === 'top-center' ? 8 : 7
+      lines.push(
+        `Style: Watermark,Arial,34,&H${textAlpha}FFFFFF,&H${textAlpha}FFFFFF,&H${outlineAlpha}000000,&H00000000,1,0,0,0,100,100,0,0,1,2,0,${alignment},48,48,56,1`
+      )
+    }
     lines.push('')
     lines.push('[Events]')
     lines.push('Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text')
+
+    if (hasWatermark) {
+      const safeWmText = wmText.replace(/[{}\r\n]+/g, ' ').trim()
+      const endStr = this.formatAssTimestamp(Math.round(totalDurationSec * 1000))
+      lines.push(`Dialogue: 1,0:00:00.00,${endStr},Watermark,,0,0,0,,${safeWmText}`)
+    }
 
     for (const t of timings) {
       const seg = t.segment

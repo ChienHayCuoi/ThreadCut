@@ -1,4 +1,4 @@
-import { ThreadComment, ThreadPostDetail } from '../../../shared/types'
+import { ThreadComment, ThreadPostDetail, WatermarkConfig } from '../../../shared/types'
 import { toMediaUrl } from '../utils/media'
 
 interface PreviewPaneProps {
@@ -15,6 +15,7 @@ interface PreviewPaneProps {
   hasPostVideo: boolean
   hasPostImages: boolean
   selectedPostImages: string[]
+  watermark?: WatermarkConfig
   onChangePreviewTab: (tab: 'layout' | 'rendered') => void
   onChangePreviewCardMode: (mode: 'post' | 'comment') => void
   onSelectPreviewCommentId: (id: string) => void
@@ -34,6 +35,7 @@ export function PreviewPane({
   hasPostVideo,
   hasPostImages,
   selectedPostImages,
+  watermark,
   onChangePreviewTab,
   onChangePreviewCardMode,
   onSelectPreviewCommentId
@@ -242,6 +244,36 @@ export function PreviewPane({
         ) : (
           <>
             {/* 1. Live Background Video hoặc Nền chờ */}
+            {watermark?.enabled && watermark.text.trim() && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '14px',
+                  left: '12px',
+                  right: '12px',
+                  zIndex: 3,
+                  pointerEvents: 'none',
+                  textAlign:
+                    watermark.position === 'top-right'
+                      ? 'right'
+                      : watermark.position === 'top-center'
+                        ? 'center'
+                        : 'left',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  opacity: Math.min(1, Math.max(0.1, watermark.opacity)),
+                  textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                  letterSpacing: '0.2px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis'
+                }}
+              >
+                {watermark.text.trim()}
+              </div>
+            )}
+
             {backgroundVideoPath ? (
               <video
                 key={backgroundVideoPath}

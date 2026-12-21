@@ -90,12 +90,22 @@ export interface VideoJobProgress {
   outputFilePath?: string
 }
 
+export type WatermarkPosition = 'top-left' | 'top-center' | 'top-right'
+
+export interface WatermarkConfig {
+  enabled: boolean
+  text: string
+  position: WatermarkPosition
+  opacity: number
+}
+
 export interface AppSettings {
   defaultTtsVoice: string
   ttsRate: string
   outputDir: string
   backgroundTemplateDir: string
   customFfmpegPath?: string
+  watermark?: WatermarkConfig
 }
 
 export interface FullPipelineParams {

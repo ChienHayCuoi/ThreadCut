@@ -822,6 +822,7 @@ function App(): React.JSX.Element {
           hasPostVideo={hasPostVideo}
           hasPostImages={hasPostImages}
           selectedPostImages={selectedPostImages}
+          watermark={settings.watermark}
           onChangePreviewTab={setPreviewTab}
           onChangePreviewCardMode={setPreviewCardMode}
           onSelectPreviewCommentId={setPreviewCommentId}

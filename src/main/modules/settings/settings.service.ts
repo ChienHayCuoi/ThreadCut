@@ -18,7 +18,13 @@ export class SettingsService {
       defaultTtsVoice: 'vi-VN-HoaiMyNeural',
       ttsRate: 'default',
       outputDir: defaultOutput,
-      backgroundTemplateDir: join(userData, 'templates')
+      backgroundTemplateDir: join(userData, 'templates'),
+      watermark: {
+        enabled: false,
+        text: '',
+        position: 'top-left',
+        opacity: 0.45
+      }
     }
   }
 
@@ -27,12 +33,22 @@ export class SettingsService {
       if (existsSync(this.configPath)) {
         const raw = readFileSync(this.configPath, 'utf-8')
         const parsed = JSON.parse(raw)
-        return { ...this.defaultSettings, ...parsed }
+        return {
+          ...this.defaultSettings,
+          ...parsed,
+          watermark: {
+            ...this.defaultSettings.watermark!,
+            ...(parsed?.watermark || {})
+          }
+        }
       }
     } catch (e) {
       console.error('[SettingsService] Lỗi khi đọc settings:', e)
     }
-    return { ...this.defaultSettings }
+    return {
+      ...this.defaultSettings,
+      watermark: { ...this.defaultSettings.watermark! }
+    }
   }
 
   saveSettings(newSettings: Partial<AppSettings>): AppSettings {

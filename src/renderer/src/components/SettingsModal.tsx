@@ -1,4 +1,10 @@
-import { AppSettings, ThreadsAuthStatus, UpdateInfoState } from '../../../shared/types'
+import {
+  AppSettings,
+  ThreadsAuthStatus,
+  UpdateInfoState,
+  WatermarkConfig,
+  WatermarkPosition
+} from '../../../shared/types'
 
 interface SettingsModalProps {
   open: boolean
@@ -57,6 +63,8 @@ export function SettingsModal({
       <div
         style={{
           width: '540px',
+          maxHeight: '90vh',
+          overflowY: 'auto',
           background: '#111827',
           borderRadius: '16px',
           border: '1px solid #374151',
@@ -182,6 +190,142 @@ export function SettingsModal({
               Nếu máy Windows chưa cài FFmpeg, bạn có thể tải file ffmpeg.exe về và chọn vào ô này.
             </div>
           </div>
+
+          {/* Phần cấu hình Watermark kênh */}
+          {(() => {
+            const watermark: WatermarkConfig = settings.watermark || {
+              enabled: false,
+              text: '',
+              position: 'top-left',
+              opacity: 0.45
+            }
+            const updateWatermark = (patch: Partial<WatermarkConfig>): void => {
+              onChangeSettings({
+                ...settings,
+                watermark: { ...watermark, ...patch }
+              })
+            }
+            return (
+              <div
+                style={{
+                  borderTop: '1px solid #1f2937',
+                  paddingTop: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#e2e8f0' }}>
+                      Watermark kênh (Shorts / TikTok / Reels):
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      Chèn chữ mờ tự động ở vùng an toàn phía trên video (tránh bị nút Shorts che).
+                    </div>
+                  </div>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: watermark.enabled ? '#4ade80' : '#9ca3af',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={watermark.enabled}
+                      onChange={(e) => updateWatermark({ enabled: e.target.checked })}
+                      style={{ cursor: 'pointer' }}
+                    />
+                    {watermark.enabled ? 'Đang bật' : 'Tắt'}
+                  </label>
+                </div>
+
+                {watermark.enabled && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: @thread_city2k3"
+                      value={watermark.text}
+                      onChange={(e) => updateWatermark({ text: e.target.value })}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '9px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #374151',
+                        background: '#030712',
+                        color: '#fff',
+                        fontSize: '13px'
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>
+                          Vị trí:
+                        </div>
+                        <select
+                          value={watermark.position}
+                          onChange={(e) =>
+                            updateWatermark({ position: e.target.value as WatermarkPosition })
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '8px',
+                            borderRadius: '8px',
+                            border: '1px solid #374151',
+                            background: '#030712',
+                            color: '#fff',
+                            fontSize: '12px'
+                          }}
+                        >
+                          <option value="top-left">Góc trên trái</option>
+                          <option value="top-center">Giữa phía trên</option>
+                          <option value="top-right">Góc trên phải</option>
+                        </select>
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: '11px',
+                            color: '#94a3b8',
+                            marginBottom: '4px'
+                          }}
+                        >
+                          <span>Độ mờ:</span>
+                          <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                            {Math.round(watermark.opacity * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1}
+                          step={0.05}
+                          value={watermark.opacity}
+                          onChange={(e) => updateWatermark({ opacity: parseFloat(e.target.value) })}
+                          style={{ width: '100%', cursor: 'pointer' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           {/* Phần quản lý tài khoản Threads */}
           <div

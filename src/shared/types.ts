@@ -115,6 +115,7 @@ export interface FullPipelineParams {
   rate?: string
   postVideoStartSec?: number
   postVideoDurationSec?: number
+  introImagePath?: string
   template: VideoTemplateConfig
 }
 

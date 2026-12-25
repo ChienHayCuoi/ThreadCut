@@ -57,6 +57,9 @@ function App(): React.JSX.Element {
 
   // Video nền do người dùng tải lên
   const [backgroundVideoPath, setBackgroundVideoPath] = useState<string>('')
+  // Ảnh mở đầu (1.5s) và nền mờ cho toàn video (từ ảnh bài viết hoặc frame chụp từ video)
+  const [introImagePath, setIntroImagePath] = useState<string | null>(null)
+  const [isCapturingFrame, setIsCapturingFrame] = useState<boolean>(false)
   const [previewTab, setPreviewTab] = useState<'layout' | 'rendered'>('layout')
 
   // Quản lý In-App Auto Update
@@ -185,6 +188,7 @@ function App(): React.JSX.Element {
     if (!url.trim()) return
     setLoading(true)
     setLastOutputVideo(null)
+    setIntroImagePath(null)
     setPostVideoNativeDuration(null)
     setPostVideoStartSec(0)
     setPostVideoEndSec(4)
@@ -289,6 +293,7 @@ function App(): React.JSX.Element {
         rate: selectedRate,
         postVideoStartSec: hasPostVideo ? postVideoStartSec : undefined,
         postVideoDurationSec: hasPostVideo ? postVideoDurationSec : undefined,
+        introImagePath: introImagePath || undefined,
         template: {
           id: 'template-vertical',
           name: '9:16 Shorts/TikTok Template',
@@ -330,6 +335,28 @@ function App(): React.JSX.Element {
 
   const handleClearBgVideo = (): void => {
     setBackgroundVideoPath('')
+  }
+
+  const handleCaptureIntroFrame = async (timeSec: number): Promise<void> => {
+    if (!postData?.localVideoPath) return
+    setIsCapturingFrame(true)
+    try {
+      const framePath = await window.api.extractVideoFrame({
+        videoPath: postData.localVideoPath,
+        timeSec
+      })
+      setIntroImagePath(framePath)
+      setPreviewTab('layout')
+    } catch (err) {
+      console.error('Lỗi chụp frame từ video:', err)
+      setProgress({
+        step: 'error',
+        percent: 100,
+        message: 'Không thể chụp frame từ video bài viết.'
+      })
+    } finally {
+      setIsCapturingFrame(false)
+    }
   }
 
   const handleOpenOutputFolder = (): void => {
@@ -516,11 +543,14 @@ function App(): React.JSX.Element {
   // Thu thập toàn bộ hình ảnh đính kèm của bài viết gốc (chỉ áp dụng khi bài viết không có video)
   const hasPostVideo = Boolean(postData?.localVideoPath || postData?.videoUrl)
   const postImages: string[] = []
+  const postLocalImagePaths: string[] = []
   if (!hasPostVideo) {
     if (postData?.localImagePaths && postData.localImagePaths.length > 0) {
       postImages.push(...postData.localImagePaths.map((p) => toMediaUrl(p)))
+      postLocalImagePaths.push(...postData.localImagePaths)
     } else if (postData?.localImagePath) {
       postImages.push(toMediaUrl(postData.localImagePath))
+      postLocalImagePaths.push(postData.localImagePath)
     } else if (postData?.imageUrls && postData.imageUrls.length > 0) {
       postImages.push(...postData.imageUrls)
     } else if (postData?.imageUrl) {
@@ -726,11 +756,17 @@ function App(): React.JSX.Element {
             <PostEditor
               postData={postData}
               postImages={postImages}
+              postLocalImagePaths={postLocalImagePaths}
               hasPostImages={hasPostImages}
               activePostImageIndices={activePostImageIndices}
+              introImagePath={introImagePath}
               onChangeText={(text) => setPostData({ ...postData, text })}
               onTogglePostImageIndex={togglePostImageIndex}
               onSetSelectedPostImageIndices={setSelectedPostImageIndices}
+              onSetIntroImage={(localPath) => {
+                setIntroImagePath(localPath)
+                if (localPath) setPreviewTab('layout')
+              }}
             />
           )}
 
@@ -742,6 +778,8 @@ function App(): React.JSX.Element {
               startSec={postVideoStartSec}
               endSec={postVideoEndSec}
               nativeDuration={postVideoNativeDuration}
+              introImagePath={introImagePath}
+              isCapturingFrame={isCapturingFrame}
               onChangeStartSec={handlePostVideoStartChange}
               onChangeEndSec={handlePostVideoEndChange}
               onSelectRange={(start, end) => {
@@ -749,6 +787,8 @@ function App(): React.JSX.Element {
                 setPostVideoEndSec(end)
               }}
               onLoadedNativeDuration={handleLoadedPostVideoDuration}
+              onCaptureIntroFrame={handleCaptureIntroFrame}
+              onClearIntroImage={() => setIntroImagePath(null)}
             />
           )}
 
@@ -818,6 +858,7 @@ function App(): React.JSX.Element {
           peakComments={peakComments}
           postData={postData}
           backgroundVideoPath={backgroundVideoPath}
+          introImagePath={introImagePath}
           lastOutputVideo={lastOutputVideo}
           hasPostVideo={hasPostVideo}
           hasPostImages={hasPostImages}

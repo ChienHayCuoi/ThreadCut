@@ -36,6 +36,8 @@ const api = {
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
   selectVideo: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-video'),
   selectFfmpeg: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-ffmpeg'),
+  extractVideoFrame: (params: { videoPath: string; timeSec: number }): Promise<string> =>
+    ipcRenderer.invoke('video:extract-frame', params),
   openPath: (targetPath: string): Promise<boolean> =>
     ipcRenderer.invoke('shell:open-path', targetPath),
   openExternal: (targetUrl: string): Promise<boolean> =>

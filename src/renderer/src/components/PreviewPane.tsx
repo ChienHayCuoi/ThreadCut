@@ -11,6 +11,7 @@ interface PreviewPaneProps {
   peakComments: ThreadComment[]
   postData: ThreadPostDetail | null
   backgroundVideoPath: string
+  introImagePath?: string | null
   lastOutputVideo: string | null
   hasPostVideo: boolean
   hasPostImages: boolean
@@ -31,6 +32,7 @@ export function PreviewPane({
   peakComments,
   postData,
   backgroundVideoPath,
+  introImagePath,
   lastOutputVideo,
   hasPostVideo,
   hasPostImages,
@@ -274,7 +276,29 @@ export function PreviewPane({
               </div>
             )}
 
-            {backgroundVideoPath ? (
+            {introImagePath ? (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 0,
+                  overflow: 'hidden',
+                  background: '#000'
+                }}
+              >
+                <img
+                  src={toMediaUrl(introImagePath)}
+                  alt="Nền mờ xem trước"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    filter: 'blur(12px) brightness(0.68) saturate(1.15)',
+                    transform: 'scale(1.12)'
+                  }}
+                />
+              </div>
+            ) : backgroundVideoPath ? (
               <video
                 key={backgroundVideoPath}
                 src={toMediaUrl(backgroundVideoPath)}

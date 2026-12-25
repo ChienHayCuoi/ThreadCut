@@ -7,10 +7,14 @@ interface PostVideoTrimmerProps {
   startSec: number
   endSec: number
   nativeDuration: number | null
+  introImagePath?: string | null
+  isCapturingFrame?: boolean
   onChangeStartSec: (val: number) => void
   onChangeEndSec: (val: number) => void
   onSelectRange: (start: number, end: number) => void
   onLoadedNativeDuration: (dur: number | null) => void
+  onCaptureIntroFrame?: (timeSec: number) => void
+  onClearIntroImage?: () => void
 }
 
 export function PostVideoTrimmer({
@@ -19,10 +23,14 @@ export function PostVideoTrimmer({
   startSec,
   endSec,
   nativeDuration,
+  introImagePath,
+  isCapturingFrame = false,
   onChangeStartSec,
   onChangeEndSec,
   onSelectRange,
-  onLoadedNativeDuration
+  onLoadedNativeDuration,
+  onCaptureIntroFrame,
+  onClearIntroImage
 }: PostVideoTrimmerProps): React.JSX.Element {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [isPreviewingRange, setIsPreviewingRange] = useState(false)
@@ -158,25 +166,101 @@ export function PostVideoTrimmer({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleTogglePreviewRange}
-            disabled={durationSec <= 0}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {onCaptureIntroFrame && localVideoPath && (
+              <button
+                type="button"
+                disabled={isCapturingFrame}
+                onClick={() => {
+                  const t = videoRef.current ? videoRef.current.currentTime : startSec
+                  onCaptureIntroFrame(t)
+                }}
+                title="Chụp khoảnh khắc hiện tại của video làm ảnh mở đầu (1.5s) và nền mờ cho toàn video"
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #d97706',
+                  background: '#78350f',
+                  color: '#fde68a',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: isCapturingFrame ? 'wait' : 'pointer',
+                  opacity: isCapturingFrame ? 0.6 : 1
+                }}
+              >
+                {isCapturingFrame ? '⏳ Đang chụp...' : '📸 Chụp làm ảnh mở đầu'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleTogglePreviewRange}
+              disabled={durationSec <= 0}
+              style={{
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: isPreviewingRange ? '1px solid #f43f5e' : '1px solid #0284c7',
+                background: isPreviewingRange ? '#4c0519' : '#0c4a6e',
+                color: isPreviewingRange ? '#fda4af' : '#7dd3fc',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: durationSec <= 0 ? 'not-allowed' : 'pointer',
+                opacity: durationSec <= 0 ? 0.5 : 1
+              }}
+            >
+              {isPreviewingRange ? '⏹ Dừng xem thử' : '▶ Xem thử đoạn này'}
+            </button>
+          </div>
+        </div>
+
+        {introImagePath && (
+          <div
             style={{
-              padding: '5px 10px',
-              borderRadius: '6px',
-              border: isPreviewingRange ? '1px solid #f43f5e' : '1px solid #0284c7',
-              background: isPreviewingRange ? '#4c0519' : '#0c4a6e',
-              color: isPreviewingRange ? '#fda4af' : '#7dd3fc',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: durationSec <= 0 ? 'not-allowed' : 'pointer',
-              opacity: durationSec <= 0 ? 0.5 : 1
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              background: 'rgba(120, 53, 15, 0.25)',
+              border: '1px solid rgba(245, 158, 11, 0.45)'
             }}
           >
-            {isPreviewingRange ? '⏹ Dừng xem thử' : '▶ Xem thử đoạn này'}
-          </button>
-        </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <img
+                src={toMediaUrl(introImagePath)}
+                alt="Ảnh mở đầu đã chụp"
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '6px',
+                  objectFit: 'cover',
+                  border: '1px solid rgba(245, 158, 11, 0.6)'
+                }}
+              />
+              <span style={{ fontSize: '12px', color: '#fde68a', fontWeight: 600 }}>
+                ✨ Đã chọn ảnh mở đầu (1.5s) & nền mờ cho toàn video
+              </span>
+            </div>
+            {onClearIntroImage && (
+              <button
+                type="button"
+                onClick={onClearIntroImage}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(248, 113, 113, 0.5)',
+                  background: 'rgba(127, 29, 29, 0.5)',
+                  color: '#fecaca',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Bỏ chọn
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Thanh trượt chọn khoảng thời gian (Dual Range Slider) */}
         {maxSec > 0 && (

@@ -1,6 +1,6 @@
 {
   "name": "DunChin",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "DunChin rảnh rỗi nên tự vide con app cho zui hehehehe",
   "license": "MIT",
   "main": "./out/main/index.js",

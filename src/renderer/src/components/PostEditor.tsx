@@ -4,21 +4,27 @@ import { formatLikes } from '../utils/media'
 interface PostEditorProps {
   postData: ThreadPostDetail
   postImages: string[]
+  postLocalImagePaths?: string[]
   hasPostImages: boolean
   activePostImageIndices: number[]
+  introImagePath?: string | null
   onChangeText: (text: string) => void
   onTogglePostImageIndex: (imgIdx: number) => void
   onSetSelectedPostImageIndices: (indices: number[]) => void
+  onSetIntroImage?: (localPath: string | null) => void
 }
 
 export function PostEditor({
   postData,
   postImages,
+  postLocalImagePaths = [],
   hasPostImages,
   activePostImageIndices,
+  introImagePath,
   onChangeText,
   onTogglePostImageIndex,
-  onSetSelectedPostImageIndices
+  onSetSelectedPostImageIndices,
+  onSetIntroImage
 }: PostEditorProps): React.JSX.Element {
   return (
     <div
@@ -142,6 +148,44 @@ export function PostEditor({
                     >
                       ✓ #{selectionOrder + 1}
                     </span>
+                  )}
+                  {onSetIntroImage && postLocalImagePaths[imgIdx] && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        const targetPath = postLocalImagePaths[imgIdx]
+                        onSetIntroImage(introImagePath === targetPath ? null : targetPath)
+                      }}
+                      title={
+                        introImagePath === postLocalImagePaths[imgIdx]
+                          ? 'Bỏ chọn ảnh mở đầu / nền mờ'
+                          : 'Dùng ảnh này làm ảnh mở đầu (1.5s) và nền mờ cho toàn video'
+                      }
+                      style={{
+                        position: 'absolute',
+                        bottom: '6px',
+                        right: '6px',
+                        padding: '3px 8px',
+                        borderRadius: '999px',
+                        border:
+                          introImagePath === postLocalImagePaths[imgIdx]
+                            ? '1px solid #f59e0b'
+                            : '1px solid rgba(255,255,255,0.25)',
+                        background:
+                          introImagePath === postLocalImagePaths[imgIdx]
+                            ? 'rgba(217, 119, 6, 0.95)'
+                            : 'rgba(15, 23, 42, 0.85)',
+                        color: '#fff',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {introImagePath === postLocalImagePaths[imgIdx]
+                        ? '✨ Nền mờ'
+                        : '🖼️ Ảnh mở đầu'}
+                    </button>
                   )}
                 </div>
               )

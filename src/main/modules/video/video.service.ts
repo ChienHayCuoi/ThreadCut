@@ -127,6 +127,94 @@ export class VideoRendererService {
   }
 
   /**
+   * Trích xuất 1 frame PNG từ video tại thời điểm timeSec (giây)
+   */
+  async extractVideoFrame(videoPath: string, timeSec: number, outputPath: string): Promise<string> {
+    if (!existsSync(videoPath)) {
+      throw new Error('Không tìm thấy file video để chụp ảnh frame.')
+    }
+    const safeTime = Number.isFinite(timeSec) ? Math.max(0, timeSec) : 0
+    return new Promise((resolve, reject) => {
+      const proc = spawn(this.ffmpegPath, [
+        '-ss',
+        safeTime.toFixed(3),
+        '-i',
+        videoPath,
+        '-frames:v',
+        '1',
+        '-q:v',
+        '2',
+        '-y',
+        outputPath
+      ])
+      let stderr = ''
+      proc.stderr.on('data', (d) => (stderr += d.toString()))
+      proc.on('close', (code) => {
+        if (code === 0 && existsSync(outputPath)) {
+          resolve(outputPath)
+        } else {
+          reject(new Error(`Không thể chụp frame từ video (mã: ${code}): ${stderr.slice(-200)}`))
+        }
+      })
+      proc.on('error', (err) => reject(err))
+    })
+  }
+
+  /**
+   * Tạo sẵn 2 ảnh nền tĩnh 1080x1920 (rõ nét & làm mờ + tối nhẹ) để ghép video nhanh
+   */
+  private async prepareIntroBackgroundImages(
+    sourceImagePath: string,
+    outputDir: string
+  ): Promise<{ sharpPath: string; blurPath: string }> {
+    const stamp = Date.now()
+    const sharpPath = join(outputDir, `intro_bg_sharp_${stamp}.png`)
+    const blurPath = join(outputDir, `intro_bg_blur_${stamp}.png`)
+
+    const runFfmpeg = (args: string[], label: string): Promise<void> =>
+      new Promise((resolve, reject) => {
+        const proc = spawn(this.ffmpegPath, args)
+        let stderr = ''
+        proc.stderr.on('data', (d) => (stderr += d.toString()))
+        proc.on('close', (code) => {
+          if (code === 0) resolve()
+          else reject(new Error(`Lỗi tạo ảnh nền ${label} (mã: ${code}): ${stderr.slice(-200)}`))
+        })
+        proc.on('error', (err) => reject(err))
+      })
+
+    await runFfmpeg(
+      [
+        '-i',
+        sourceImagePath,
+        '-vf',
+        'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1',
+        '-frames:v',
+        '1',
+        '-y',
+        sharpPath
+      ],
+      'rõ nét'
+    )
+
+    await runFfmpeg(
+      [
+        '-i',
+        sourceImagePath,
+        '-vf',
+        'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=34,eq=brightness=-0.25:saturation=1.15,setsar=1',
+        '-frames:v',
+        '1',
+        '-y',
+        blurPath
+      ],
+      'làm mờ'
+    )
+
+    return { sharpPath, blurPath }
+  }
+
+  /**
    * Ghép video 9:16:
    * Background template + chuỗi giọng đọc TTS + Card bài viết/comment + phụ đề nhảy chữ Karaoke
    */
@@ -137,7 +225,8 @@ export class VideoRendererService {
     onProgress?: (progress: VideoJobProgress) => void,
     customPostVideoDurationSec?: number,
     customPostVideoStartSec?: number,
-    watermark?: WatermarkConfig
+    watermark?: WatermarkConfig,
+    introImagePath?: string
   ): Promise<string> {
     const outputDir = join(outputFilePath, '..')
     if (!existsSync(outputDir)) {
@@ -215,8 +304,18 @@ export class VideoRendererService {
     // Lấy thời lượng chuẩn từng mili-giây của master audio bằng ffprobe
     const masterAudioDuration = await this.getAudioDuration(masterAudioPath)
 
+    // Nếu có ảnh mở đầu (intro): hiển thị rõ nét full 9:16 trong 1.5s,
+    // sau đó chuyển mượt sang nền mờ + tối nhẹ trong 0.5s khi card & giọng đọc bắt đầu
+    const hasIntroBg = Boolean(introImagePath && existsSync(introImagePath))
+    const introHoldSec = hasIntroBg ? 1.5 : 0
+    const introFadeSec = 0.5
+    let introBgAssets: { sharpPath: string; blurPath: string } | null = null
+    if (hasIntroBg) {
+      introBgAssets = await this.prepareIntroBackgroundImages(introImagePath!, outputDir)
+    }
+
     // 2. Tính toán chính xác thời gian bắt đầu và kết thúc của từng phân đoạn
-    let currentTimeline = 0
+    let currentTimeline = introHoldSec
     let postTtsDuration = 0
     const segmentTimings: Array<{
       segment: TtsSegment
@@ -265,8 +364,8 @@ export class VideoRendererService {
       }
     }
 
-    // Thời lượng video = thời lượng audio thực tế + 0.8s đệm tự nhiên cuối video để câu cuối đọc xong trọn vẹn
-    const totalDuration = Math.max(currentTimeline, masterAudioDuration) + 0.8
+    // Thời lượng video = thời lượng audio thực tế + thời lượng intro + 0.8s đệm tự nhiên cuối video để câu cuối đọc xong trọn vẹn
+    const totalDuration = Math.max(currentTimeline, masterAudioDuration + introHoldSec) + 0.8
 
     console.log(
       `[VideoRenderer] Master audio: ${masterAudioDuration.toFixed(2)}s, Tổng thời lượng video: ${totalDuration.toFixed(2)}s`
@@ -289,11 +388,13 @@ export class VideoRendererService {
     // Filter ass: Chèn phụ đề karaoke
     const ffmpegArgs: string[] = []
 
-    const hasBgVideo = Boolean(
-      template.backgroundVideoPath && existsSync(template.backgroundVideoPath)
-    )
+    const hasBgVideo =
+      !introBgAssets &&
+      Boolean(template.backgroundVideoPath && existsSync(template.backgroundVideoPath))
 
-    if (hasBgVideo) {
+    if (introBgAssets) {
+      ffmpegArgs.push('-loop', '1', '-framerate', '30', '-i', introBgAssets.sharpPath)
+    } else if (hasBgVideo) {
       ffmpegArgs.push('-stream_loop', '-1', '-i', template.backgroundVideoPath!)
     } else {
       // Nền mặc định: sọc caro lưới trắng mảnh trên nền đen kèm vignette nhẹ ở viền
@@ -344,12 +445,27 @@ export class VideoRendererService {
       }
     })
 
+    // Input ảnh nền mờ cho chế độ ảnh mở đầu (thêm ở cuối để không làm lệch index của audio/card/video)
+    let introBlurInputIdx = -1
+    if (introBgAssets) {
+      introBlurInputIdx = nextInputIdx++
+      ffmpegArgs.push('-loop', '1', '-framerate', '30', '-i', introBgAssets.blurPath)
+    }
+
     // Xây dựng chuỗi filter
     let currentVideoLabel = 'v0'
     const filterParts: string[] = []
 
     // Scale / Crop video nền cho chuẩn 1080x1920 (9:16)
-    if (hasBgVideo) {
+    if (introBgAssets && introBlurInputIdx !== -1) {
+      filterParts.push(`[0:v]setsar=1,format=rgba[bg_sharp]`)
+      filterParts.push(
+        `[${introBlurInputIdx}:v]setsar=1,format=rgba,fade=t=in:st=${introHoldSec.toFixed(2)}:d=${introFadeSec.toFixed(2)}:alpha=1[bg_blur]`
+      )
+      filterParts.push(
+        `[bg_sharp][bg_blur]overlay=0:0:format=auto,format=yuv420p[${currentVideoLabel}]`
+      )
+    } else if (hasBgVideo) {
       filterParts.push(
         `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[${currentVideoLabel}]`
       )
@@ -376,13 +492,15 @@ export class VideoRendererService {
         // tpad giữ dừng ở frame đầu tiên (tại postVideoStartSec) trong lúc giọng TTS đọc nội dung bài viết (postTtsDuration)
         // Ngay khi đọc xong, video bắt đầu chạy chuyển động từ postVideoStartSec cùng âm thanh gốc
         const postVidLabel = 'v_post_vid'
-        const vidEnable = `between(t,0,${st.endSec.toFixed(2)})`
+        const vidEnable = `between(t,${st.startSec.toFixed(2)},${st.endSec.toFixed(2)})`
+        const ptsOffsetFilter =
+          st.startSec > 0 ? `setpts=PTS-STARTPTS+${st.startSec.toFixed(3)}/TB,` : ''
         const tpadFilter =
           postVideoStartSec > 0
             ? `tpad=start_mode=clone:start_duration=${postTtsDuration.toFixed(2)}:stop_mode=clone:stop_duration=2`
             : `tpad=start_mode=clone:start_duration=${postTtsDuration.toFixed(2)}`
         filterParts.push(
-          `[${postVideoInputIdx}:v]${tpadFilter},scale=1000:820:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[${postVidLabel}_scaled]`
+          `[${postVideoInputIdx}:v]${tpadFilter},${ptsOffsetFilter}scale=1000:820:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[${postVidLabel}_scaled]`
         )
         filterParts.push(
           `[${currentVideoLabel}][${postVidLabel}_scaled]overlay=(W-w)/2:440:enable='${vidEnable}'[${postVidLabel}]`
@@ -426,13 +544,19 @@ export class VideoRendererService {
       .replace(/'/g, "\\'")
     filterParts.push(`[${currentVideoLabel}]ass=filename='${escapedAssPath}'[${finalVideoLabel}]`)
 
+    const finalAudioMap = introHoldSec > 0 ? '[a_final]' : '1:a'
+    if (introHoldSec > 0) {
+      const delayMs = Math.round(introHoldSec * 1000)
+      filterParts.push(`[1:a]adelay=${delayMs}|${delayMs}[a_final]`)
+    }
+
     ffmpegArgs.push(
       '-filter_complex',
       filterParts.join(';'),
       '-map',
       `[${finalVideoLabel}]`,
       '-map',
-      '1:a',
+      finalAudioMap,
       '-t',
       totalDuration.toFixed(2),
       '-c:v',

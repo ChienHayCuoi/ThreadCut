@@ -25,6 +25,7 @@ interface ThreadCutAPI {
   selectDirectory: () => Promise<string | null>
   selectVideo: () => Promise<string | null>
   selectFfmpeg: () => Promise<string | null>
+  extractVideoFrame: (params: { videoPath: string; timeSec: number }) => Promise<string>
   openPath: (targetPath: string) => Promise<boolean>
   openExternal: (targetUrl: string) => Promise<boolean>
   checkForUpdates: () => Promise<UpdateInfoState>

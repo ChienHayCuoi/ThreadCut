@@ -7,6 +7,7 @@ import { CardRendererService } from '../modules/card/card.service'
 import { SettingsService } from '../modules/settings/settings.service'
 import { AppUpdaterService } from '../modules/updater/updater.service'
 import { PipelineOrchestratorService } from '../modules/pipeline/pipeline.service'
+import { VideoRendererService } from '../modules/video/video.service'
 import { FullPipelineParams, UpdateInfoState, ThreadsAuthStatus } from '../../shared/types'
 
 const settingsService = new SettingsService()
@@ -147,6 +148,21 @@ export function registerIpcHandlers(): void {
       event.sender.send('pipeline:progress', prog)
     })
   })
+
+  // Trích xuất 1 khung hình (frame) từ video làm ảnh mở đầu / nền mờ
+  ipcMain.handle(
+    'video:extract-frame',
+    async (_event, { videoPath, timeSec }: { videoPath: string; timeSec: number }) => {
+      const currentSettings = settingsService.getSettings()
+      const tempDir = join(currentSettings.outputDir, 'temp')
+      if (!existsSync(tempDir)) {
+        mkdirSync(tempDir, { recursive: true })
+      }
+      const outputPath = join(tempDir, `intro_frame_${Date.now()}.png`)
+      const renderer = new VideoRendererService(currentSettings.customFfmpegPath)
+      return await renderer.extractVideoFrame(videoPath, timeSec, outputPath)
+    }
+  )
 
   // Chọn thư mục lưu video
   ipcMain.handle('dialog:select-directory', async () => {

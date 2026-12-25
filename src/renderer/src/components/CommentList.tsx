@@ -12,7 +12,7 @@ interface CommentListProps {
   draggedCommentId: string | null
   dragOverCommentId: string | null
   dropIndicatorPosition: 'before' | 'after' | null
-  previewCardMode: 'post' | 'comment'
+  previewCardMode: 'intro' | 'post' | 'comment'
   previewCommentId: string | null
   onChangeSearchKeyword: (keyword: string) => void
   onChangeFilterTab: (tab: 'all' | 'selected' | 'media') => void

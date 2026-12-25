@@ -5,7 +5,8 @@ import {
   VideoTemplateConfig,
   VideoJobProgress,
   TtsSegment,
-  WatermarkConfig
+  WatermarkConfig,
+  IntroImageFit
 } from '../../../shared/types'
 
 export class VideoRendererService {
@@ -165,7 +166,9 @@ export class VideoRendererService {
    */
   private async prepareIntroBackgroundImages(
     sourceImagePath: string,
-    outputDir: string
+    outputDir: string,
+    fit: IntroImageFit = 'cover',
+    scale = 1
   ): Promise<{ sharpPath: string; blurPath: string }> {
     const stamp = Date.now()
     const sharpPath = join(outputDir, `intro_bg_sharp_${stamp}.png`)
@@ -183,20 +186,7 @@ export class VideoRendererService {
         proc.on('error', (err) => reject(err))
       })
 
-    await runFfmpeg(
-      [
-        '-i',
-        sourceImagePath,
-        '-vf',
-        'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1',
-        '-frames:v',
-        '1',
-        '-y',
-        sharpPath
-      ],
-      'rõ nét'
-    )
-
+    // Luôn tạo nền mờ phủ kín 1080x1920 trước để làm nền cho toàn video và phần viền (nếu chọn contain/thu nhỏ)
     await runFfmpeg(
       [
         '-i',
@@ -209,6 +199,32 @@ export class VideoRendererService {
         blurPath
       ],
       'làm mờ'
+    )
+
+    const safeScale = Number.isFinite(scale) ? Math.min(2.5, Math.max(0.4, scale)) : 1
+    const targetW = Math.max(2, Math.round((1080 * safeScale) / 2) * 2)
+    const targetH = Math.max(2, Math.round((1920 * safeScale) / 2) * 2)
+    const fgFilter =
+      fit === 'contain'
+        ? `[1:v]scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,setsar=1[fg]`
+        : `[1:v]scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH},setsar=1[fg]`
+
+    await runFfmpeg(
+      [
+        '-i',
+        blurPath,
+        '-i',
+        sourceImagePath,
+        '-filter_complex',
+        `${fgFilter};[0:v][fg]overlay=(W-w)/2:(H-h)/2:format=auto[out]`,
+        '-map',
+        '[out]',
+        '-frames:v',
+        '1',
+        '-y',
+        sharpPath
+      ],
+      'rõ nét'
     )
 
     return { sharpPath, blurPath }
@@ -226,7 +242,9 @@ export class VideoRendererService {
     customPostVideoDurationSec?: number,
     customPostVideoStartSec?: number,
     watermark?: WatermarkConfig,
-    introImagePath?: string
+    introImagePath?: string,
+    introImageFit?: IntroImageFit,
+    introImageScale?: number
   ): Promise<string> {
     const outputDir = join(outputFilePath, '..')
     if (!existsSync(outputDir)) {
@@ -311,7 +329,12 @@ export class VideoRendererService {
     const introFadeSec = 0.5
     let introBgAssets: { sharpPath: string; blurPath: string } | null = null
     if (hasIntroBg) {
-      introBgAssets = await this.prepareIntroBackgroundImages(introImagePath!, outputDir)
+      introBgAssets = await this.prepareIntroBackgroundImages(
+        introImagePath!,
+        outputDir,
+        introImageFit || 'cover',
+        introImageScale ?? 1
+      )
     }
 
     // 2. Tính toán chính xác thời gian bắt đầu và kết thúc của từng phân đoạn

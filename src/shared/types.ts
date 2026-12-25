@@ -108,6 +108,8 @@ export interface AppSettings {
   watermark?: WatermarkConfig
 }
 
+export type IntroImageFit = 'cover' | 'contain'
+
 export interface FullPipelineParams {
   post: ThreadPostDetail
   selectedComments: ThreadComment[]
@@ -116,6 +118,8 @@ export interface FullPipelineParams {
   postVideoStartSec?: number
   postVideoDurationSec?: number
   introImagePath?: string
+  introImageFit?: IntroImageFit
+  introImageScale?: number
   template: VideoTemplateConfig
 }
 

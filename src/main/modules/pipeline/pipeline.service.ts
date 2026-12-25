@@ -176,7 +176,9 @@ export class PipelineOrchestratorService {
         params.postVideoDurationSec,
         params.postVideoStartSec,
         currentSettings.watermark,
-        params.introImagePath
+        params.introImagePath,
+        params.introImageFit,
+        params.introImageScale
       )
 
       onProgress({

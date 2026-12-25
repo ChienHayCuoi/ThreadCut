@@ -1,9 +1,14 @@
-import { ThreadComment, ThreadPostDetail, WatermarkConfig } from '../../../shared/types'
+import {
+  ThreadComment,
+  ThreadPostDetail,
+  WatermarkConfig,
+  IntroImageFit
+} from '../../../shared/types'
 import { toMediaUrl } from '../utils/media'
 
 interface PreviewPaneProps {
   previewTab: 'layout' | 'rendered'
-  previewCardMode: 'post' | 'comment'
+  previewCardMode: 'intro' | 'post' | 'comment'
   previewCommentId: string | null
   previewCommentOrder: number
   currentPreviewComment: ThreadComment | null
@@ -12,14 +17,18 @@ interface PreviewPaneProps {
   postData: ThreadPostDetail | null
   backgroundVideoPath: string
   introImagePath?: string | null
+  introImageFit?: IntroImageFit
+  introImageScale?: number
   lastOutputVideo: string | null
   hasPostVideo: boolean
   hasPostImages: boolean
   selectedPostImages: string[]
   watermark?: WatermarkConfig
   onChangePreviewTab: (tab: 'layout' | 'rendered') => void
-  onChangePreviewCardMode: (mode: 'post' | 'comment') => void
+  onChangePreviewCardMode: (mode: 'intro' | 'post' | 'comment') => void
   onSelectPreviewCommentId: (id: string) => void
+  onChangeIntroImageFit?: (fit: IntroImageFit) => void
+  onChangeIntroImageScale?: (scale: number) => void
 }
 
 export function PreviewPane({
@@ -33,6 +42,8 @@ export function PreviewPane({
   postData,
   backgroundVideoPath,
   introImagePath,
+  introImageFit = 'cover',
+  introImageScale = 1,
   lastOutputVideo,
   hasPostVideo,
   hasPostImages,
@@ -40,7 +51,9 @@ export function PreviewPane({
   watermark,
   onChangePreviewTab,
   onChangePreviewCardMode,
-  onSelectPreviewCommentId
+  onSelectPreviewCommentId,
+  onChangeIntroImageFit,
+  onChangeIntroImageScale
 }: PreviewPaneProps): React.JSX.Element {
   return (
     <div style={{ width: '310px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -115,7 +128,25 @@ export function PreviewPane({
             border: '1px solid #1f2937'
           }}
         >
-          <div style={{ display: 'flex', gap: '4px' }}>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+            {introImagePath && (
+              <button
+                type="button"
+                onClick={() => onChangePreviewCardMode('intro')}
+                style={{
+                  background: previewCardMode === 'intro' ? '#d97706' : 'transparent',
+                  color: previewCardMode === 'intro' ? '#fff' : '#fde68a',
+                  border: 'none',
+                  padding: '3px 7px',
+                  borderRadius: '5px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                ✨ Mở đầu
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onChangePreviewCardMode('post')}
@@ -123,7 +154,7 @@ export function PreviewPane({
                 background: previewCardMode === 'post' ? '#2563eb' : 'transparent',
                 color: previewCardMode === 'post' ? '#fff' : '#94a3b8',
                 border: 'none',
-                padding: '3px 8px',
+                padding: '3px 7px',
                 borderRadius: '5px',
                 fontSize: '11px',
                 fontWeight: 700,
@@ -150,14 +181,14 @@ export function PreviewPane({
                       ? '#94a3b8'
                       : '#475569',
                 border: 'none',
-                padding: '3px 8px',
+                padding: '3px 7px',
                 borderRadius: '5px',
                 fontSize: '11px',
                 fontWeight: 700,
                 cursor: peakComments.length > 0 ? 'pointer' : 'not-allowed'
               }}
             >
-              💬 Bình luận ({peakComments.length > 0 ? `#${previewCommentOrder}` : 0})
+              💬 ({peakComments.length > 0 ? `#${previewCommentOrder}` : 0})
             </button>
           </div>
 
@@ -351,8 +382,50 @@ export function PreviewPane({
               </div>
             )}
 
+            {introImagePath && previewCardMode === 'intro' && (
+              <>
+                <img
+                  src={toMediaUrl(introImagePath)}
+                  alt="Ảnh mở đầu rõ nét"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: introImageFit,
+                    transform: `scale(${introImageScale})`,
+                    transformOrigin: 'center',
+                    zIndex: 1,
+                    pointerEvents: 'none'
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: '14px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 2,
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    background: 'rgba(0,0,0,0.68)',
+                    border: '1px solid rgba(245, 158, 11, 0.5)',
+                    color: '#fde68a',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    pointerEvents: 'none'
+                  }}
+                >
+                  ✨ Intro 0s → 1.5s ({introImageFit === 'cover' ? 'Cắt đầy' : 'Giữ trọn'} •{' '}
+                  {Math.round(introImageScale * 100)}%)
+                </div>
+              </>
+            )}
+
             {/* Top: Card Overlay Simulation */}
-            {previewCardMode === 'comment' && currentPreviewComment ? (
+            {previewCardMode === 'intro' ? null : previewCardMode === 'comment' &&
+              currentPreviewComment ? (
               <div
                 style={{
                   position: 'relative',
@@ -613,38 +686,137 @@ export function PreviewPane({
             )}
 
             {/* Bottom: Karaoke jumping text simulation */}
-            <div
-              style={{
-                position: 'relative',
-                zIndex: 1,
-                textAlign: 'center',
-                marginBottom: '20px'
-              }}
-            >
+            {previewCardMode !== 'intro' && (
               <div
                 style={{
-                  fontSize: '14px',
-                  fontWeight: 900,
-                  color: '#ffffff',
-                  textShadow: '0 2px 8px #000, 0 0 10px #000',
-                  lineHeight: 1.3,
-                  padding: '0 8px'
+                  position: 'relative',
+                  zIndex: 1,
+                  textAlign: 'center',
+                  marginBottom: '20px'
                 }}
               >
-                <span style={{ color: '#facc15' }}>
-                  {previewCardMode === 'comment' && currentPreviewComment
-                    ? currentPreviewComment.text.slice(0, 32) +
-                      (currentPreviewComment.text.length > 32 ? '...' : '')
-                    : 'Chữ nhảy phụ đề karaoke'}
-                </span>
+                <div
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: 900,
+                    color: '#ffffff',
+                    textShadow: '0 2px 8px #000, 0 0 10px #000',
+                    lineHeight: 1.3,
+                    padding: '0 8px'
+                  }}
+                >
+                  <span style={{ color: '#facc15' }}>
+                    {previewCardMode === 'comment' && currentPreviewComment
+                      ? currentPreviewComment.text.slice(0, 32) +
+                        (currentPreviewComment.text.length > 32 ? '...' : '')
+                      : 'Chữ nhảy phụ đề karaoke'}
+                  </span>
+                </div>
+                <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>
+                  ⚡ Đồng bộ theo giọng Edge-TTS
+                </div>
               </div>
-              <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>
-                ⚡ Đồng bộ theo giọng Edge-TTS
-              </div>
-            </div>
+            )}
           </>
         )}
       </div>
+
+      {/* Điều chỉnh tỉ lệ & khung ảnh mở đầu */}
+      {previewTab === 'layout' && introImagePath && (
+        <div
+          style={{
+            width: '270px',
+            marginTop: '10px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            background: '#111827',
+            border: '1px solid #1f2937',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            boxSizing: 'border-box'
+          }}
+        >
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => onChangeIntroImageFit?.('cover')}
+              style={{
+                flex: 1,
+                padding: '5px 8px',
+                borderRadius: '6px',
+                border: introImageFit === 'cover' ? '1px solid #f59e0b' : '1px solid #334155',
+                background: introImageFit === 'cover' ? 'rgba(217,119,6,0.25)' : '#0f172a',
+                color: introImageFit === 'cover' ? '#fde68a' : '#cbd5e1',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              Cắt đầy 9:16
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeIntroImageFit?.('contain')}
+              style={{
+                flex: 1,
+                padding: '5px 8px',
+                borderRadius: '6px',
+                border: introImageFit === 'contain' ? '1px solid #f59e0b' : '1px solid #334155',
+                background: introImageFit === 'contain' ? 'rgba(217,119,6,0.25)' : '#0f172a',
+                color: introImageFit === 'contain' ? '#fde68a' : '#cbd5e1',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              Giữ trọn ảnh
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: '11px',
+                color: '#cbd5e1'
+              }}
+            >
+              <span>Tỉ lệ phóng ảnh</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <strong style={{ color: '#fde68a' }}>{Math.round(introImageScale * 100)}%</strong>
+                {Math.abs(introImageScale - 1) > 0.01 && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeIntroImageScale?.(1)}
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid #334155',
+                      background: '#1e293b',
+                      color: '#cbd5e1',
+                      fontSize: '10px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Đặt lại
+                  </button>
+                )}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.6}
+              max={2}
+              step={0.05}
+              value={introImageScale}
+              onChange={(e) => onChangeIntroImageScale?.(parseFloat(e.target.value))}
+              style={{ width: '100%', accentColor: '#f59e0b', cursor: 'pointer' }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

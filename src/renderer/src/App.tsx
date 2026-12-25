@@ -5,7 +5,8 @@ import {
   AppSettings,
   VideoJobProgress,
   UpdateInfoState,
-  ThreadsAuthStatus
+  ThreadsAuthStatus,
+  IntroImageFit
 } from '../../shared/types'
 import { toMediaUrl } from './utils/media'
 import { AppHeader } from './components/AppHeader'
@@ -45,7 +46,7 @@ function App(): React.JSX.Element {
   )
   const [commentSearchKeyword, setCommentSearchKeyword] = useState<string>('')
   const [commentFilterTab, setCommentFilterTab] = useState<'all' | 'selected' | 'media'>('all')
-  const [previewCardMode, setPreviewCardMode] = useState<'post' | 'comment'>('post')
+  const [previewCardMode, setPreviewCardMode] = useState<'intro' | 'post' | 'comment'>('post')
   const [previewCommentId, setPreviewCommentId] = useState<string | null>(null)
 
   const [selectedVoice, setSelectedVoice] = useState('vi-VN-HoaiMyNeural')
@@ -59,6 +60,8 @@ function App(): React.JSX.Element {
   const [backgroundVideoPath, setBackgroundVideoPath] = useState<string>('')
   // Ảnh mở đầu (1.5s) và nền mờ cho toàn video (từ ảnh bài viết hoặc frame chụp từ video)
   const [introImagePath, setIntroImagePath] = useState<string | null>(null)
+  const [introImageFit, setIntroImageFit] = useState<IntroImageFit>('cover')
+  const [introImageScale, setIntroImageScale] = useState<number>(1)
   const [isCapturingFrame, setIsCapturingFrame] = useState<boolean>(false)
   const [previewTab, setPreviewTab] = useState<'layout' | 'rendered'>('layout')
 
@@ -189,6 +192,9 @@ function App(): React.JSX.Element {
     setLoading(true)
     setLastOutputVideo(null)
     setIntroImagePath(null)
+    setIntroImageFit('cover')
+    setIntroImageScale(1)
+    setPreviewCardMode((prev) => (prev === 'intro' ? 'post' : prev))
     setPostVideoNativeDuration(null)
     setPostVideoStartSec(0)
     setPostVideoEndSec(4)
@@ -294,6 +300,8 @@ function App(): React.JSX.Element {
         postVideoStartSec: hasPostVideo ? postVideoStartSec : undefined,
         postVideoDurationSec: hasPostVideo ? postVideoDurationSec : undefined,
         introImagePath: introImagePath || undefined,
+        introImageFit: introImagePath ? introImageFit : undefined,
+        introImageScale: introImagePath ? introImageScale : undefined,
         template: {
           id: 'template-vertical',
           name: '9:16 Shorts/TikTok Template',
@@ -347,6 +355,7 @@ function App(): React.JSX.Element {
       })
       setIntroImagePath(framePath)
       setPreviewTab('layout')
+      setPreviewCardMode('intro')
     } catch (err) {
       console.error('Lỗi chụp frame từ video:', err)
       setProgress({
@@ -765,7 +774,12 @@ function App(): React.JSX.Element {
               onSetSelectedPostImageIndices={setSelectedPostImageIndices}
               onSetIntroImage={(localPath) => {
                 setIntroImagePath(localPath)
-                if (localPath) setPreviewTab('layout')
+                if (localPath) {
+                  setPreviewTab('layout')
+                  setPreviewCardMode('intro')
+                } else {
+                  setPreviewCardMode((prev) => (prev === 'intro' ? 'post' : prev))
+                }
               }}
             />
           )}
@@ -788,7 +802,10 @@ function App(): React.JSX.Element {
               }}
               onLoadedNativeDuration={handleLoadedPostVideoDuration}
               onCaptureIntroFrame={handleCaptureIntroFrame}
-              onClearIntroImage={() => setIntroImagePath(null)}
+              onClearIntroImage={() => {
+                setIntroImagePath(null)
+                setPreviewCardMode((prev) => (prev === 'intro' ? 'post' : prev))
+              }}
             />
           )}
 
@@ -859,6 +876,8 @@ function App(): React.JSX.Element {
           postData={postData}
           backgroundVideoPath={backgroundVideoPath}
           introImagePath={introImagePath}
+          introImageFit={introImageFit}
+          introImageScale={introImageScale}
           lastOutputVideo={lastOutputVideo}
           hasPostVideo={hasPostVideo}
           hasPostImages={hasPostImages}
@@ -867,6 +886,8 @@ function App(): React.JSX.Element {
           onChangePreviewTab={setPreviewTab}
           onChangePreviewCardMode={setPreviewCardMode}
           onSelectPreviewCommentId={setPreviewCommentId}
+          onChangeIntroImageFit={setIntroImageFit}
+          onChangeIntroImageScale={setIntroImageScale}
         />
       </div>
 
